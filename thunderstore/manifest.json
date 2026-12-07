@@ -1,0 +1,11 @@
+{
+    "name": "MagicRods",
+    "version_number": "2.4.6",
+    "website_url": "https://github.com/faytleingod499/MagicRods",
+    "description": "A Lightning Rod with crackling lightning, a lightning line, a glowing reel and a thunder crack. Pick its color in an in-game menu. Needs ItemForge. Coded with AI.",
+    "dependencies": [
+        "NotNet-GDWeave-2.0.14",
+        "TeamLure-LureRefreshed-4.3.1",
+        "EthersWolfPark-ItemForge-0.6.1"
+    ]
+}

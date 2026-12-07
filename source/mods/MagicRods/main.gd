@@ -1,0 +1,817 @@
+extends Node
+
+# MagicRods
+# A small shop for magic fishing rods; the first one is a rod made of animated lightning. A draggable fishing-rod button
+# (same look as the pet and plushie buttons) opens a menu with one row per rod. Buy puts the rod in your inventory and you
+# equip it from the inventory like any other rod. Once you own it, click its name in the menu to open a color slider
+# (it runs from black through the rainbow to white); the name in the menu and your rod change color as you drag. A small
+# speaker button next to the rod mutes its sound. While the rod is held it and its line are drawn as lightning (see
+# lightning_fx.gd), and casting the line gives a lightning crack (a flash of bolts and a sound).
+#
+# How it fits into the game (built on Lure and ItemForge):
+#  - The rod is a real item. Its item file (lightning_rod.tres) is added with Lure.add_content, so it is a proper tool with
+#    its own id ("MagicRods.lightning_rod"), a name, an icon and a description. There is no FREE_UNLOCK flag, so nothing is
+#    handed out: the shop's Buy button puts the item in your inventory (PlayerData._add_item).
+#  - ItemForge.register_rod tells ItemForge about the rod. That is what makes other players safe: ItemForge swaps the item
+#    for a vanilla rod (with a small hidden tag) in the message the game sends to the other players. Players with ItemForge
+#    see the real rod, players without it see a normal rod, and nobody gets an error. The same call also hooks on_cast.
+#  - ItemForge.register_sound adds the crack sound as a normal game sound; ctx.sound plays it.
+#  - We ask ItemForge which rod a player is holding (forge_key_of, it reads the hidden tag for other players), so this script
+#    never has to look at item names.
+#  - This script looks at all players a few times a second. For every held rod of ours within RANGE of the camera it adds a
+#    lightning_fx.gd node under the rod scene. When the rod is put away the game frees the rod scene and our node goes with
+#    it (it puts the vanilla line back on its way out).
+#  - The color is shared: ItemForge's "wire_data" carries it (six hex digits) in the hidden tag, so other players with the
+#    mod see the color you picked (default blue when no valid color arrives). The mute switch is only on your own screen.
+#  - The game rebuilds other players' rods every few seconds, so _keep_fresh puts the lightning back every frame.
+#  - Price: PRICE (0 = free while testing). A price above 0 is taken from PlayerData.money.
+
+const VERSION = "2.4.6"
+const ID = "MagicRods"                       # our mod id, also the first half of every item id ("MagicRods.storm_rod")
+const PREFIX = "[MagicRods] "
+const FX_SCRIPT = "res://mods/MagicRods/lightning_fx.gd"
+const FX_NAME = "LightningFx"
+const CONFIG_PATH = "user://magic_rods.json"
+const POPUP_ID = "MAGICRODS"
+const DEFAULT_POS = Vector2(16, 190)            # under the EtherPets paw (16, 140)
+const SCAN_EVERY = 0.25            # seconds between looking at the players
+const RANGE = 45.0                 # meters from the camera; farther rods stay normal (saves work)
+const MAX_RODS = 12                # most lightning rods drawn at once (the nearest ones win)
+const ROD = "lightning_rod"        # the item file (without .tres) and the second half of the Lure item id
+const ROD_NAME = "Lightning Rod"
+const DEFAULT_POSITION = 0.62      # where the slider starts (blue)
+
+var price = 0                      # 0 = free while testing
+
+var fx_script = null
+var Lure = null
+var Forge = null
+var enabled = false              # true once Lure and ItemForge are found and the rods are registered
+var scan = 0.0
+var all_players = []             # every player at the last scan
+var fresh_players = []           # the players that had lightning at the last scan (checked every frame, see _keep_fresh)
+var layer
+var button
+var menu
+var name_button                  # the rod's name in the menu; click it (once you own the rod) to show the color slider
+var swatch
+var bar                          # the color slider (a Control we draw ourselves)
+var buy_button
+var price_label
+var speaker
+var slider_row
+var reset_button                 # "Default color": puts the slider back to the default blue
+var bar_value = DEFAULT_POSITION # 0..1 along the slider
+var muted = false
+var crack_sound = ""             # the sound id ItemForge gives us for the crack
+var bar_drag = false
+var note
+var menu_open = false
+var btn_hover = false
+var btn_pressed = false
+var btn_dragging = false
+var press_pos = Vector2()
+var drag_offset = Vector2()
+var locked_hud = null
+var theme_applied = false
+var note_until = 0.0
+var clock = 0.0
+
+func _ready():
+	fx_script = load(FX_SCRIPT)
+	# Also run _keep_fresh right before every frame is drawn, after all game code has run: when the game rebuilds a rod during
+	# a frame, the plain rod (and its light gray reel) must never reach the screen even once. (_process alone can run before
+	# the game's own update in the same frame.)
+	VisualServer.connect("frame_pre_draw", self, "_keep_fresh")
+	_build_ui()
+	_load_config()
+	if PlayerData.has_signal("_inventory_refresh"):
+		PlayerData.connect("_inventory_refresh", self, "_refresh_rows")
+	# Lure and ItemForge are loaded by the same mod loader; wait until their nodes exist
+	var waited = 0
+	while (Lure == null or Forge == null) and waited < 600:
+		Lure = get_node_or_null("/root/SulayreLure")
+		Forge = get_node_or_null("/root/ItemForge")
+		if Lure == null or Forge == null:
+			yield(get_tree(), "idle_frame")
+			waited += 1
+	if Lure == null or Forge == null:
+		print(PREFIX + "Lure or ItemForge was not found, so the rods were not added.")
+		return
+	_register_rods()
+	enabled = true
+	print(PREFIX, VERSION, " loaded")
+
+# Two calls per rod: Lure adds the item to the game, ItemForge adds the network safety (and the look-alike for players
+# without the mod). The item id must be the same pair in both: ("MagicRods", "storm_rod").
+func _register_rods():
+	# the crack: a short, loud-ish thunder snap (registered as a game sound so every player's sound manager has it)
+	crack_sound = Forge.register_sound(ID, "crack", "mod://crack.ogg", {"volume_db": -4.0, "unit_size": 4.0, "max_distance": 45.0})
+	Lure.add_content(ID, ROD, "mod://" + ROD + ".tres", [])
+	# no look is given here: the lightning is ours (lightning_fx.gd). ItemForge needs to know the rod exists (network
+	# safety) and calls _on_cast on every client with the mod when a player holding the rod casts.
+	# "wire_data" (ItemForge 0.2.0 and newer): our color travels with the rod so other players see the color you picked
+	# "reel" (ItemForge 0.4.0 and newer): a reel built from parts, a dark metal body with plates, knob and a small light in
+	# the lightning color (lightning_fx.gd tints them every frame) and a crank that spins while a fish is reeled in
+	var reel = {"parts": {"side": "out", "size": 1.0, "body": Color(0.16, 0.17, 0.2), "plates": Color(0.3, 0.75, 1.0), "plates_glow": true,
+		"handle": Color(0.1, 0.1, 0.12), "knob": Color(0.3, 0.75, 1.0), "glow": 1.5, "thread": Color(0.85, 0.9, 1.0),
+		"light": {"color": Color(0.3, 0.75, 1.0), "energy": 0.4, "range": 0.5}}}
+	Forge.register_rod(ID, ROD, {"on_cast": [self, "_on_cast"], "wire_data": [self, "_wire_color"], "reel": reel})
+	if not Forge.has_method("register_reel"):
+		print(PREFIX + "ItemForge is older than 0.4.0: the rod has no reel. Update ItemForge.")
+	if not Forge.has_method("forge_data_of"):
+		print(PREFIX + "ItemForge is older than 0.2.0: colors are not shared with other players. Update ItemForge.")
+
+# The string ItemForge sends with the rod: our color as six hex digits (RRGGBB).
+func _wire_color():
+	return _my_color().to_html(false)
+
+# The color a rod should wear: yours for your own rod, otherwise what its owner sent (default blue when nothing valid came).
+func _color_for(player):
+	if player.is_in_group("controlled_player"):
+		return _my_color()
+	if Forge != null and Forge.has_method("forge_data_of"):
+		var text = str(Forge.forge_data_of(player.get("held_item")))
+		if text.length() == 6 and text.is_valid_hex_number():
+			return Color(text)
+	return fx_script.DEFAULT_COLOR
+
+# ItemForge calls this on every screen with the mod when a player holding the rod casts the line.
+func _on_cast(ctx):
+	var rod = _rod_of(ctx.player)
+	if rod != null:
+		var fx = rod.get_node_or_null(FX_NAME)
+		if fx != null:
+			fx.crack()
+	if not muted and crack_sound != "":
+		ctx.sound(crack_sound)
+
+# ---------------------------------------------------------------------------------------------------------------
+# The lightning on held rods
+# ---------------------------------------------------------------------------------------------------------------
+
+func _process(delta):
+	clock += delta
+	_update_button()
+	if note.visible and clock > note_until:
+		note.visible = false
+		_place_menu()
+	_keep_fresh()
+	scan += delta
+	if scan < SCAN_EVERY:
+		return
+	scan = 0.0
+	_scan()
+
+# The game rebuilds another player's rod every few seconds (it re-sends the held item and the new copy is a new scene), and
+# our lightning dies with the old scene. So every frame, for the players that had lightning at the last scan, put it back at
+# once if their new rod scene has none; the plain rod then shows for at most one frame instead of a quarter of a second.
+func _keep_fresh():
+	if not enabled:
+		return
+	# ItemForge puts its reel on a new rod scene in its own pre-draw step; run it first so the reel exists when we dress it
+	if Forge != null and Forge.has_method("_pre_draw"):
+		Forge._pre_draw()
+	var cam = null
+	for p in all_players:
+		if not is_instance_valid(p) or p.is_queued_for_deletion():
+			continue
+		var rod = _rod_of(p)
+		if rod == null or rod.get_node_or_null(FX_NAME) != null:
+			continue
+		if not _is_ours(p.get("held_item")):
+			continue
+		if not (p in fresh_players):
+			# a rod just taken out (or a player who just arrived): dress it now instead of at the next scan, within the limits
+			if fresh_players.size() >= MAX_RODS:
+				continue
+			if cam == null:
+				cam = get_viewport().get_camera() if get_viewport() else null
+			if cam != null and p.global_transform.origin.distance_to(cam.global_transform.origin) > RANGE:
+				continue
+			fresh_players.append(p)
+		_attach(p, rod)
+
+func _attach(p, rod):
+	var fx = fx_script.new()
+	fx.name = FX_NAME
+	rod.add_child(fx)
+	fx.attach(rod, p.get("bobber_line"))
+	fx.set_color(_color_for(p))
+	fx.call("_process", 0.0)       # build this frame's picture now (bolts, reel tint), so no plain frame is ever drawn
+	return fx
+
+# The rod scene a player holds right now, or null when they hold something else.
+func _rod_of(player):
+	var rod = player.get("item_scene")
+	if rod == null or not is_instance_valid(rod) or rod.is_queued_for_deletion():
+		return null
+	if rod.get("hotspot_node") == null or not rod.has_node("fishing_rod_main/Armature/Skeleton"):
+		return null
+	return rod
+
+# Is this the held item of one of our rods? ItemForge answers with the item key ("MagicRods.lightning_rod"): for your own
+# rod it is the item id, for another player it is decoded from the hidden tag.
+func _is_ours(item):
+	if typeof(item) != TYPE_DICTIONARY:
+		return false
+	# your own rod carries the item id itself; other players' rods carry ItemForge's hidden tag
+	if str(item.get("id", "")) == _key():
+		return true
+	return Forge != null and Forge.has_method("forge_key_of") and Forge.forge_key_of(item) == _key()
+
+func _scan():
+	if not enabled:
+		return
+	var cam = get_viewport().get_camera() if get_viewport() else null
+	var cam_pos = cam.global_transform.origin if cam else Vector3.ZERO
+	_clean_old_rods()
+	all_players = get_tree().get_nodes_in_group("player")
+	var wanted = []            # [distance, player, rod, existing fx] for rods that should have lightning
+	for p in get_tree().get_nodes_in_group("player"):
+		if not is_instance_valid(p) or p.is_queued_for_deletion():
+			continue
+		var rod = _rod_of(p)
+		if p.is_in_group("controlled_player"):
+			_report(p, rod)
+		if rod == null:
+			continue
+		var existing = rod.get_node_or_null(FX_NAME)
+		var d = p.global_transform.origin.distance_to(cam_pos) if cam else 0.0
+		if not _is_ours(p.get("held_item")) or d > RANGE:
+			if existing: _remove(existing)
+			continue
+		wanted.append([d, p, rod, existing])
+	wanted.sort_custom(self, "_by_distance")
+	var fresh = []
+	for i in range(wanted.size()):
+		var w = wanted[i]
+		if i >= MAX_RODS:
+			if w[3]: _remove(w[3])
+			continue
+		var fx = w[3]
+		if fx == null:
+			fx = _attach(w[1], w[2])
+		# your own rod wears the color you picked; other players' rods wear the color they sent (default blue if none)
+		fx.set_color(_color_for(w[1]))
+		fresh.append(w[1])
+	fresh_players = fresh
+
+# One log line each time your held item changes, so a rod that shows no lightning can be diagnosed from the game log.
+var last_report = ""
+func _report(p, rod):
+	var held = p.get("held_item")
+	if typeof(held) != TYPE_DICTIONARY:
+		return
+	var line = "held id='" + str(held.get("id", "")) + "' name='" + str(held.get("custom_name", "")) + "' ours=" + str(_is_ours(held)) + " rod_scene=" + str(rod != null) + " has_fx=" + str(rod != null and rod.get_node_or_null(FX_NAME) != null)
+	if line != last_report:
+		last_report = line
+		print(PREFIX, line)
+
+# 1.x sold plain simple rods renamed "Storm Lightning Rod" and so on. They stay in the save for ever and get no lightning
+# any more, so they are removed from the inventory once (only items with exactly these names; the mod sells none of them now).
+const OLD_NAMES = ["Storm Lightning Rod", "Violet Lightning Rod", "Golden Lightning Rod", "Toxic Lightning Rod"]
+var cleaned = 0
+func _clean_old_rods():
+	var found = []
+	for item in PlayerData.inventory:
+		if typeof(item) == TYPE_DICTIONARY and str(item.get("custom_name", "")) in OLD_NAMES and str(item.get("id", "")).begins_with("fishing_rod"):
+			found.append(item.get("ref", 0))
+	if found.empty():
+		return
+	for ref in found:
+		PlayerData._remove_item(ref, true, false, true)
+	cleaned += found.size()
+	PlayerData.emit_signal("_inventory_refresh")
+	PlayerData.emit_signal("_hotbar_refresh")
+	print(PREFIX, "removed ", found.size(), " old renamed rod(s) from the inventory")
+
+func _by_distance(a, b):
+	return a[0] < b[0]
+
+func _remove(fx):
+	fx.detach()
+	fx.get_parent().remove_child(fx)
+	fx.queue_free()
+
+# ---------------------------------------------------------------------------------------------------------------
+# Buying
+# ---------------------------------------------------------------------------------------------------------------
+
+func _key():
+	return ID + "." + ROD
+
+# Does the inventory already hold the rod?
+func _owned():
+	for item in PlayerData.inventory:
+		if str(item.get("id", "")) == _key():
+			return true
+	return false
+
+func _buy():
+	if not enabled or _owned():
+		return
+	if price > 0 and PlayerData.money < price:
+		_note("Not enough money")
+		return
+	var ref = PlayerData._add_item(_key(), -1, 1.0, 0, [], false)
+	if not (ref is int) or ref == -1:
+		_note("Could not add the rod")
+		return
+	if price > 0:
+		PlayerData.money -= price
+	_note("Added! Click the name to pick a color")
+	_refresh_rows()
+
+# ---------------------------------------------------------------------------------------------------------------
+# The color slider: black on the left, the rainbow in the middle, white on the right
+# ---------------------------------------------------------------------------------------------------------------
+
+func _bar_color(v):
+	if v <= 0.04:
+		return Color(0, 0, 0)
+	if v < 0.10:
+		return Color(0, 0, 0).linear_interpolate(Color.from_hsv(0.0, 1.0, 1.0), (v - 0.04) / 0.06)
+	if v <= 0.90:
+		return Color.from_hsv((v - 0.10) / 0.80 * 0.83, 1.0, 1.0)
+	if v < 0.96:
+		return Color.from_hsv(0.83, 1.0, 1.0).linear_interpolate(Color(1, 1, 1), (v - 0.90) / 0.06)
+	return Color(1, 1, 1)
+
+func _my_color():
+	return _bar_color(bar_value)
+
+func _draw_bar():
+	var size = bar.rect_size
+	var step = 2.0
+	var x = 0.0
+	while x < size.x:
+		bar.draw_rect(Rect2(x, 3, step + 0.5, size.y - 6), _bar_color((x + step * 0.5) / size.x))
+		x += step
+	bar.draw_rect(Rect2(0, 3, size.x, size.y - 6), Color(1, 1, 1, 0.55), false)
+	var mx = clamp(bar_value, 0.0, 1.0) * size.x
+	bar.draw_rect(Rect2(mx - 3, 0, 6, size.y), Color(1, 1, 1, 0.95))
+	bar.draw_rect(Rect2(mx - 3, 0, 6, size.y), Color(0, 0, 0, 0.7), false)
+
+func _on_bar_input(event):
+	if event is InputEventMouseButton and event.button_index == BUTTON_LEFT:
+		bar_drag = event.pressed
+		if event.pressed:
+			_set_bar(event.position.x)
+		else:
+			_save_config()
+			_share_color()
+		bar.accept_event()
+	elif event is InputEventMouseMotion and bar_drag:
+		_set_bar(event.position.x)
+		bar.accept_event()
+
+func _set_bar(x):
+	bar_value = clamp(x / max(1.0, bar.rect_size.x), 0.0, 1.0)
+	_apply_color()
+
+# The name in the menu, the swatch and your rod all follow the slider.
+func _apply_color():
+	var c = _my_color()
+	swatch.color = c
+	var dark = max(c.r, max(c.g, c.b)) < 0.3          # black on the dark glass could not be read: give the name a light backing
+	for k in ["font_color", "font_color_hover", "font_color_pressed", "font_color_disabled"]:
+		name_button.add_color_override(k, c)
+	var back = _glass(Color(0.85, 0.9, 1.0, 0.8), Color(1, 1, 1, 0.6), 6, 0) if dark else StyleBoxEmpty.new()
+	for k in ["normal", "hover", "pressed", "disabled"]:
+		name_button.add_stylebox_override(k, back)
+	bar.update()
+	scan = SCAN_EVERY               # let the held rod pick the color up on the next frame
+
+func _reset_color():
+	bar_value = DEFAULT_POSITION
+	_apply_color()
+	bar.update()
+	_save_config()
+	_share_color()
+
+# Tell the other players the color right away (otherwise they get it with the game's next resend, a few seconds later).
+func _share_color():
+	if Forge != null and Forge.has_method("refresh_held"):
+		Forge.refresh_held()
+
+func _toggle_slider():
+	if not _owned():
+		_note("Buy the rod first, then click its name to pick a color")
+		return
+	slider_row.visible = not slider_row.visible
+	_place_menu()
+	call_deferred("_place_menu")
+
+func _toggle_sound():
+	muted = not muted
+	speaker.update()
+	_save_config()
+
+var reset_hover = false
+func _on_reset_hover(on):
+	reset_hover = on
+	reset_button.update()
+
+func _on_reset_input(event):
+	if event is InputEventMouseButton and event.button_index == BUTTON_LEFT and not event.pressed:
+		reset_button.accept_event()
+		_reset_color()
+
+func _draw_reset():
+	var r = Rect2(Vector2(), reset_button.rect_size)
+	if reset_hover:
+		reset_button.draw_style_box(_glass(Color(0.3, 1.0, 1.0, 0.30), Color(0.8, 1.0, 1.0, 0.8), 8, 0), r)
+	else:
+		reset_button.draw_style_box(_glass(Color(0.2, 0.9, 0.95, 0.16), Color(0.55, 1.0, 1.0, 0.5), 8, 0), r)
+	# draw the text scaled down (works for any font) so it fits inside the thin button
+	var font = reset_button.get_font("font", "Label")
+	var txt = "Default color"
+	var k = min((r.size.y - 4.0) / font.get_height(), (r.size.x - 12.0) / max(1.0, font.get_string_size(txt).x))
+	var w = font.get_string_size(txt).x * k
+	var base_y = (r.size.y - font.get_height() * k) * 0.5 + font.get_ascent() * k
+	reset_button.draw_set_transform(Vector2((r.size.x - w) * 0.5, base_y), 0.0, Vector2(k, k))
+	reset_button.draw_string(font, Vector2.ZERO, txt, Color(1, 1, 1))
+	reset_button.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+var speaker_hover = false
+func _on_speaker_hover(on):
+	speaker_hover = on
+	speaker.update()
+
+func _on_speaker_input(event):
+	if event is InputEventMouseButton and event.button_index == BUTTON_LEFT and not event.pressed:
+		_toggle_sound()
+		speaker.accept_event()
+
+# A small speaker, drawn around the middle of its button; crossed out with a red slash while the sound is muted.
+func _draw_speaker():
+	var c = Color(1, 1, 1, 0.95) if not muted else Color(1, 1, 1, 0.6)
+	if speaker_hover:
+		speaker.draw_style_box(_glass(Color(0.3, 1.0, 1.0, 0.30), Color(0.8, 1.0, 1.0, 0.8), 8, 0), Rect2(Vector2(), speaker.rect_size))
+	else:
+		speaker.draw_style_box(_glass(Color(0.2, 0.9, 0.95, 0.16), Color(0.55, 1.0, 1.0, 0.5), 8, 0), Rect2(Vector2(), speaker.rect_size))
+	var m = speaker.rect_size * 0.5 + Vector2(0.5, 0)       # the middle of the button (the icon is 16 wide, 14 tall)
+	var body = PoolVector2Array([Vector2(-8, -3), Vector2(-4, -3), Vector2(0, -7), Vector2(0, 7), Vector2(-4, 3), Vector2(-8, 3)])
+	for k in range(body.size()):
+		body[k] += m
+	speaker.draw_colored_polygon(body, c)
+	if not muted:
+		speaker.draw_arc(m, 4.0, -0.9, 0.9, 8, c, 1.5, true)
+		speaker.draw_arc(m, 7.5, -0.9, 0.9, 10, c, 1.5, true)
+	else:
+		speaker.draw_line(m + Vector2(-7, 7), m + Vector2(7, -7), Color(1.0, 0.35, 0.35, 0.95), 2.2, true)
+
+# ---------------------------------------------------------------------------------------------------------------
+# The button and the menu (same glass look as the EtherPets paw and the Plushie bear)
+# ---------------------------------------------------------------------------------------------------------------
+
+func _build_ui():
+	layer = CanvasLayer.new()
+	layer.layer = 3
+	add_child(layer)
+
+	button = Control.new()
+	button.rect_size = Vector2(34, 34)
+	button.rect_min_size = Vector2(34, 34)
+	button.rect_position = DEFAULT_POS
+	button.mouse_filter = Control.MOUSE_FILTER_STOP
+	button.visible = false
+	button.connect("draw", self, "_draw_button")
+	button.connect("gui_input", self, "_on_button_input")
+	button.connect("mouse_entered", self, "_on_button_hover", [true])
+	button.connect("mouse_exited", self, "_on_button_hover", [false])
+	layer.add_child(button)
+	_add_tooltip(button, "Magic Rods", "Click to open the rod shop. Drag to move this button")
+
+	menu = PanelContainer.new()
+	menu.visible = false
+	menu.mouse_filter = Control.MOUSE_FILTER_STOP
+	menu.add_stylebox_override("panel", _glass(Color(0.06, 0.12, 0.18, 0.75), Color(0.55, 1.0, 1.0, 0.45), 10, 6))
+	layer.add_child(menu)
+
+	var margin = MarginContainer.new()
+	for side in ["left", "right", "top", "bottom"]:
+		margin.add_constant_override("margin_" + side, 8)
+	menu.add_child(margin)
+	var column = VBoxContainer.new()
+	column.add_constant_override("separation", 6)
+	column.rect_min_size = Vector2(270, 0)
+	margin.add_child(column)
+
+	var head = HBoxContainer.new()
+	column.add_child(head)
+	var title = Label.new()
+	title.text = "Magic Rods"
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.add_color_override("font_color", Color(0.75, 0.95, 1.0))
+	head.add_child(title)
+	var close = Button.new()
+	close.text = "x"
+	close.focus_mode = Control.FOCUS_NONE
+	close.connect("pressed", self, "_set_menu", [false])
+	_glass_button(close)
+	head.add_child(close)
+
+	column.add_child(_small_label("Buy the rod, then equip it from your inventory"))
+
+	var row = HBoxContainer.new()
+	row.add_constant_override("separation", 8)
+	column.add_child(row)
+	# a plain Control, not a Button: a Button is never smaller than one line of text, which made it tall and narrow
+	speaker = Control.new()
+	speaker.rect_min_size = Vector2(28, 28)
+	speaker.mouse_filter = Control.MOUSE_FILTER_STOP
+	speaker.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	speaker.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	speaker.hint_tooltip = "Sound on / off"
+	speaker.connect("gui_input", self, "_on_speaker_input")
+	speaker.connect("mouse_entered", self, "_on_speaker_hover", [true])
+	speaker.connect("mouse_exited", self, "_on_speaker_hover", [false])
+	speaker.connect("draw", self, "_draw_speaker")
+	row.add_child(speaker)
+	swatch = ColorRect.new()
+	swatch.rect_min_size = Vector2(12, 12)
+	swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(swatch)
+	name_button = Button.new()
+	name_button.text = ROD_NAME
+	name_button.align = Button.ALIGN_LEFT
+	name_button.focus_mode = Control.FOCUS_NONE
+	name_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	name_button.hint_tooltip = "Click to change the color"
+	name_button.connect("pressed", self, "_toggle_slider")
+	row.add_child(name_button)
+	price_label = Label.new()
+	price_label.text = "free" if price <= 0 else str(price)
+	price_label.rect_min_size = Vector2(40, 0)
+	price_label.align = Label.ALIGN_RIGHT
+	price_label.add_color_override("font_color", Color(0.75, 0.95, 1.0))
+	row.add_child(price_label)
+	buy_button = Button.new()
+	buy_button.text = "Buy"
+	buy_button.rect_min_size = Vector2(76, 0)
+	buy_button.focus_mode = Control.FOCUS_NONE
+	buy_button.connect("pressed", self, "_buy")
+	_glass_button(buy_button)
+	row.add_child(buy_button)
+
+	# the color slider, shown when you click the rod's name (only once you own the rod)
+	slider_row = VBoxContainer.new()
+	slider_row.add_constant_override("separation", 4)
+	slider_row.visible = false
+	column.add_child(slider_row)
+	bar = Control.new()
+	bar.rect_min_size = Vector2(250, 20)
+	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bar.mouse_filter = Control.MOUSE_FILTER_STOP
+	bar.connect("draw", self, "_draw_bar")
+	bar.connect("gui_input", self, "_on_bar_input")
+	slider_row.add_child(bar)
+	reset_button = Control.new()                       # a plain Control: a Button is never thinner than one text line
+	reset_button.rect_min_size = Vector2(150, 24)
+	reset_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER     # centered under the slider
+	reset_button.mouse_filter = Control.MOUSE_FILTER_STOP
+	reset_button.hint_tooltip = "Put the rod back to its normal blue"
+	reset_button.connect("gui_input", self, "_on_reset_input")
+	reset_button.connect("mouse_entered", self, "_on_reset_hover", [true])
+	reset_button.connect("mouse_exited", self, "_on_reset_hover", [false])
+	reset_button.connect("draw", self, "_draw_reset")
+	slider_row.add_child(reset_button)
+	_apply_color()
+
+	note = _small_label("")
+	note.visible = false
+	column.add_child(note)
+
+func _small_label(text):
+	var l = Label.new()
+	l.autowrap = true
+	l.rect_min_size = Vector2(270, 0)
+	l.text = text
+	l.add_color_override("font_color", Color(0.75, 0.95, 1.0))
+	return l
+
+func _note(text):
+	note.text = text
+	note.visible = true
+	note_until = clock + 3.0
+	_place_menu()
+
+func _refresh_rows():
+	var owned = _owned()
+	buy_button.text = "Owned" if owned else "Buy"
+	buy_button.disabled = owned
+	if not owned:
+		slider_row.visible = false
+	name_button.hint_tooltip = "Click to change the color" if owned else "Buy the rod to change its color"
+
+# The fishing rod icon, white like the paw and the bear: a bent rod, a reel, and a line with a hook and a bobber.
+func _draw_button():
+	var box = button.rect_size
+	var fill = Color(0.3, 1.0, 1.0, 0.30 if btn_hover else 0.16)
+	if menu_open:
+		fill = Color(0.3, 1.0, 1.0, 0.45)
+	button.draw_style_box(_glass(fill, Color(0.55, 1.0, 1.0, 0.8 if btn_hover else 0.5), 8, 0), Rect2(Vector2(), box))
+	var c = Color(1, 1, 1, 0.95)
+	var dark = Color(0.06, 0.12, 0.18, 0.95)
+	var soft = Color(0.75, 0.95, 1.0, 0.95)
+	# the rod: handle at the bottom left, a gentle bend up to the tip at the top right
+	var rod = [Vector2(7.5, 27.5), Vector2(13, 21.5), Vector2(19, 14.5), Vector2(24, 9.5), Vector2(27.5, 8.0)]
+	button.draw_polyline(rod, c, 2.4, true)
+	button.draw_line(Vector2(6.0, 29.0), Vector2(10.5, 24.2), c, 4.2, true)       # the grip
+	button.draw_circle(Vector2(14.2, 25.0), 3.6, c)                               # the reel
+	button.draw_circle(Vector2(14.2, 25.0), 1.4, dark)
+	# the line from the tip, a hook, and a bobber
+	button.draw_line(Vector2(27.5, 8.0), Vector2(27.5, 19.0), soft, 1.2, true)
+	button.draw_circle(Vector2(27.5, 21.2), 2.6, c)
+	button.draw_circle(Vector2(27.5, 21.9), 1.0, dark)
+
+func _on_button_hover(inside):
+	btn_hover = inside
+	button.update()
+
+func _on_button_input(event):
+	if event is InputEventMouseButton and event.button_index == BUTTON_LEFT and event.pressed:
+		btn_pressed = true
+		btn_dragging = false
+		press_pos = event.global_position
+		drag_offset = button.rect_position - press_pos
+		button.accept_event()
+
+func _input(event):
+	if btn_pressed:
+		if event is InputEventMouseMotion:
+			if not btn_dragging and event.position.distance_to(press_pos) > 4.0:
+				btn_dragging = true
+			if btn_dragging:
+				var area = get_viewport().get_visible_rect().size
+				var pos = event.position + drag_offset
+				pos.x = clamp(pos.x, 0, max(0, area.x - button.rect_size.x))
+				pos.y = clamp(pos.y, 0, max(0, area.y - button.rect_size.y))
+				button.rect_position = pos
+				_place_menu()
+		elif event is InputEventMouseButton and event.button_index == BUTTON_LEFT and not event.pressed:
+			btn_pressed = false
+			if btn_dragging:
+				btn_dragging = false
+				_save_config()
+			else:
+				_set_menu(not menu_open)
+		return
+	if event is InputEventKey and event.pressed and not event.echo and event.scancode == KEY_ESCAPE and menu_open:
+		_set_menu(false)
+		get_tree().set_input_as_handled()
+
+func _get_hud():
+	var list = get_tree().get_nodes_in_group("controlled_player")
+	if list.empty():
+		return null
+	var hud = list[0].get("hud")
+	if hud == null or not is_instance_valid(hud):
+		return null
+	return hud
+
+# The button only shows while you are playing and nothing else (a game window, the options, another mod's menu) is open.
+func _update_button():
+	var hud = _get_hud()
+	var show = enabled and hud != null
+	if show:
+		if hud.get("menu") != 0 or hud.get("hud_hidden") == true:
+			show = false
+		var popups = hud.get("popups")
+		if typeof(popups) == TYPE_ARRAY:
+			for entry in popups:
+				if entry != POPUP_ID:
+					show = false
+		var options = get_node_or_null("/root/OptionsMenu")
+		if options != null and options.get("open") == true:
+			show = false
+	if show and not theme_applied:
+		theme_applied = true
+		var main = hud.get_node_or_null("main")
+		if main != null and main.theme != null:
+			button.theme = main.theme
+			menu.theme = main.theme
+	if not show and menu_open:
+		_set_menu(false)
+	if not show:
+		btn_pressed = false
+		btn_dragging = false
+	button.visible = show
+
+func _set_menu(open):
+	if menu_open == open:
+		return
+	menu_open = open
+	menu.visible = open
+	button.update()
+	if open:
+		note.visible = false
+		_refresh_rows()
+		_place_menu()
+		call_deferred("_place_menu")
+		_lock_hud()
+	else:
+		_unlock_hud()
+		_save_config()
+
+func _place_menu():
+	if not menu.visible:
+		return
+	var area = get_viewport().get_visible_rect().size
+	menu.rect_size = Vector2()
+	var size = menu.get_combined_minimum_size()
+	menu.rect_size = size
+	var gap = 6.0
+	var pos = button.rect_position + Vector2(button.rect_size.x + gap, 0)
+	if pos.x + size.x > area.x:
+		pos.x = button.rect_position.x - size.x - gap       # no room on the right: open on the button's left
+	pos.x = clamp(pos.x, 0, max(0, area.x - size.x))
+	pos.y = clamp(pos.y, 0, max(0, area.y - size.y))
+	menu.rect_position = pos
+
+# While the menu is open the game treats it like one of its own windows: the mouse is free and the keys don't move you.
+func _lock_hud():
+	var hud = _get_hud()
+	if hud == null:
+		return
+	var popups = hud.get("popups")
+	if typeof(popups) == TYPE_ARRAY and not popups.has(POPUP_ID):
+		popups.append(POPUP_ID)
+	locked_hud = hud
+
+func _unlock_hud():
+	if locked_hud != null and is_instance_valid(locked_hud):
+		var popups = locked_hud.get("popups")
+		if typeof(popups) == TYPE_ARRAY:
+			popups.erase(POPUP_ID)
+	locked_hud = null
+
+# ---------------------------------------------------------------------------------------------------------------
+# Look and feel helpers (copied from the other mods so everything matches)
+# ---------------------------------------------------------------------------------------------------------------
+
+func _add_tooltip(control, header, body):
+	var path = "res://Scenes/Singletons/Tooltips/tooltip_node.tscn"
+	var scene = load(path) if ResourceLoader.exists(path) else null
+	if scene == null or get_node_or_null("/root/Tooltip") == null:
+		control.hint_tooltip = header
+		return
+	var tip = scene.instance()
+	tip.header = "[color=#6a4420]" + header + "[/color]"
+	tip.body = body
+	tip.mouse_filter = Control.MOUSE_FILTER_PASS
+	control.add_child(tip)
+
+func _glass(fill, edge, radius, shadow):
+	var box = StyleBoxFlat.new()
+	box.bg_color = fill
+	box.border_color = edge
+	box.set_border_width_all(1)
+	box.set_corner_radius_all(radius)
+	box.shadow_color = Color(0, 0, 0, 0.3)
+	box.shadow_size = shadow
+	box.content_margin_left = 8
+	box.content_margin_right = 8
+	box.content_margin_top = 3
+	box.content_margin_bottom = 3
+	return box
+
+func _glass_button(b):
+	var edge = Color(0.55, 1.0, 1.0, 0.5)
+	b.add_stylebox_override("normal", _glass(Color(0.2, 0.9, 0.95, 0.16), edge, 8, 0))
+	b.add_stylebox_override("hover", _glass(Color(0.3, 1.0, 1.0, 0.30), Color(0.8, 1.0, 1.0, 0.8), 8, 0))
+	b.add_stylebox_override("pressed", _glass(Color(0.3, 1.0, 1.0, 0.45), Color(0.8, 1.0, 1.0, 0.9), 8, 0))
+	b.add_stylebox_override("disabled", _glass(Color(0.5, 0.5, 0.5, 0.12), Color(0.7, 0.7, 0.7, 0.25), 8, 0))
+	b.add_stylebox_override("focus", StyleBoxEmpty.new())
+	b.add_color_override("font_color", Color(1, 1, 1))
+	b.add_color_override("font_color_hover", Color(1, 1, 1))
+	b.add_color_override("font_color_pressed", Color(1, 1, 1))
+	b.add_color_override("font_color_disabled", Color(1, 1, 1, 0.4))
+
+# ---------------------------------------------------------------------------------------------------------------
+# Saving (only where the button sits)
+# ---------------------------------------------------------------------------------------------------------------
+
+func _save_config():
+	var file = File.new()
+	if file.open(CONFIG_PATH, File.WRITE) == OK:
+		file.store_string(to_json({"x": button.rect_position.x, "y": button.rect_position.y, "color": bar_value, "muted": muted}))
+		file.close()
+
+func _load_config():
+	var file = File.new()
+	if not file.file_exists(CONFIG_PATH) or file.open(CONFIG_PATH, File.READ) != OK:
+		return
+	var data = parse_json(file.get_as_text())
+	file.close()
+	if typeof(data) != TYPE_DICTIONARY:
+		return
+	if data.has("x") and data.has("y"):
+		button.rect_position = Vector2(float(data["x"]), float(data["y"]))
+	if data.has("color"):
+		bar_value = clamp(float(data["color"]), 0.0, 1.0)
+		_apply_color()
+	muted = bool(data.get("muted", false))
+	speaker.update()
