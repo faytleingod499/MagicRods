@@ -1,7 +1,7 @@
 extends Node
 
 # MagicRods
-# A small shop for magic fishing rods: the Lightning Rod (animated lightning) and the Ice Rod (a see-through ice-blue rod that
+# A small shop for magic fishing rods: the Lightning Rod (animated lightning), the Caster's Rod (a black rod with runes and magic circles) and the Ice Rod (a see-through ice-blue rod that
 # pours icy fog). A draggable fishing-rod button
 # (same look as the pet and plushie buttons) opens a menu with one row per rod. Buy puts the rod in your inventory and you
 # equip it from the inventory like any other rod. Once you own it, click its name in the menu to open a color slider
@@ -27,7 +27,7 @@ extends Node
 #  - The game rebuilds other players' rods every few seconds, so _keep_fresh puts the lightning back every frame.
 #  - Price: PRICE (0 = free while testing). A price above 0 is taken from PlayerData.money.
 
-const VERSION = "2.5.1"
+const VERSION = "2.6.0"
 const ID = "MagicRods"                       # our mod id, also the first half of every item id ("MagicRods.storm_rod")
 const PREFIX = "[MagicRods] "
 const FX_NAME = "MagicRodFx"
@@ -37,6 +37,7 @@ const FX_NAME = "MagicRodFx"
 const RODS = [
 	{"id": "lightning_rod", "name": "Lightning Rod", "fx": "res://mods/MagicRods/lightning_fx.gd", "default_color": null, "wire": "_wire_lightning"},
 	{"id": "ice_rod", "name": "Ice Rod", "fx": "res://mods/MagicRods/ice_fx.gd", "default_color": Color(0.62, 0.88, 1.0), "wire": "_wire_ice"},
+	{"id": "casters_rod", "name": "Caster's Rod", "fx": "res://mods/MagicRods/caster_fx.gd", "default_color": Color(0.25, 0.6, 1.0), "wire": "_wire_caster"},
 ]
 const CONFIG_PATH = "user://magic_rods.json"
 const POPUP_ID = "MAGICRODS"
@@ -117,6 +118,11 @@ func _register_rods():
 		print(PREFIX + "ItemForge is older than 0.2.0: colors are not shared with other players. Update ItemForge.")
 
 func _reel_for(rid):
+	if rid == "casters_rod":
+		# black metal with glowing rune-colored plates and knob
+		return {"parts": {"side": "out", "size": 1.0, "body": Color(0.02, 0.02, 0.03), "plates": Color(0.25, 0.6, 1.0), "plates_glow": true,
+			"handle": Color(0.02, 0.02, 0.03), "knob": Color(0.25, 0.6, 1.0), "glow": 1.4, "thread": Color(0.7, 0.85, 1.0),
+			"light": {"color": Color(0.25, 0.6, 1.0), "energy": 0.3, "range": 0.5}}}
 	if rid == "ice_rod":
 		# pale frosted metal with glowing ice plates and a glowing knob
 		return {"parts": {"side": "out", "size": 1.0, "body": Color(0.62, 0.78, 0.9), "plates": Color(0.62, 0.88, 1.0), "plates_glow": true,
@@ -131,6 +137,9 @@ func _wire_lightning():
 
 func _wire_ice():
 	return _my_color("ice_rod").to_html(false)
+
+func _wire_caster():
+	return _my_color("casters_rod").to_html(false)
 
 func _color_for(player, rid):
 	if player.is_in_group("controlled_player"):

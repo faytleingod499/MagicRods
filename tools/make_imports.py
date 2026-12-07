@@ -48,13 +48,16 @@ source_file="res://mods/{mod}/{rel}"
 loop=false
 loop_offset=0
 '''
+# art that is drawn big and at angles (the Caster's Rod circles and runes) needs smooth filtering and mipmaps
+SMOOTH = TEX_IMPORT.replace("flags/filter=false", "flags/filter=true").replace("flags/mipmaps=false", "flags/mipmaps=true")
 STAGE = sys.argv[1]  # staging copy of source/mods/<Mod>
 MOD = os.path.basename(STAGE.rstrip('/'))
 for root, _, files in os.walk(STAGE):
     for f in files:
         if f.endswith(".png"):
             rel = os.path.relpath(os.path.join(root, f), STAGE).replace(os.sep, "/")
-            open(os.path.join(root, f + ".import"), "w").write(TEX_IMPORT.format(mod=MOD, rel=rel))
+            tpl = SMOOTH if f.startswith("caster_") else TEX_IMPORT
+            open(os.path.join(root, f + ".import"), "w").write(tpl.format(mod=MOD, rel=rel))
         elif f.endswith(".ogg"):
             rel = os.path.relpath(os.path.join(root, f), STAGE).replace(os.sep, "/")
             open(os.path.join(root, f + ".import"), "w").write(OGG_IMPORT.format(mod=MOD, rel=rel))

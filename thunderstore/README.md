@@ -3,6 +3,7 @@
 Magic fishing rods for WEBFISHING.
 
 * **Lightning Rod:** the rod and the fishing line are made of crackling, animated lightning, the reel glows and spins as you reel in a fish, and casting the line gives a flash and a rumble of thunder.
+* **Caster's Rod:** a jet-black rod covered in glowing runes that write themselves across it. Three small magic circles (with "Ethers Wolf Park" written in an Ancient Hylian style script, and a wolf, a raccoon and a panda face) turn slowly around it, each one the opposite way to the one before. Its fishing line is a line of glowing symbols too.
 * **Ice Rod:** a see-through, ice-blue rod with frosty glints. Little clouds of icy fog pour off it and sink toward the ground, the line and reel are icy too, and casting blows out a big puff of fog.
 
 * A new button opens the **Magic Rods** menu, where you can get the rods for free.
