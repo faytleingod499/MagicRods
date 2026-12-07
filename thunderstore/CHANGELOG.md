@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.5.0
+- New rod: the **Ice Rod**. A see-through ice-blue rod with frosty glints, icy fog pouring off it, an icy fishing line and a frosted reel. It starts out transparent ice blue; click its name to pick another color (Default color brings the ice blue back). Other players with the mod see its color.
+- The menu now has one row for each rod, each with its own color.
+
 ## 2.4.7
 - American English spelling everywhere (color, gray, center). No other changes.
 

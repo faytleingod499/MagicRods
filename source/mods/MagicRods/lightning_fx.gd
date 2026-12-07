@@ -33,6 +33,7 @@ const SUBDIVIDE = 8            # extra points between two spine points (more = m
 const LINE_SUBDIVIDE = 3
 const MAX_FORKS = 4
 
+var rod_id = ""                # set by main.gd
 var rod = null                 # the ItemMesh scene we dress up
 var skel = null                # its Skeleton
 var tip = null                 # its hotspot (Position3D at the rod tip)

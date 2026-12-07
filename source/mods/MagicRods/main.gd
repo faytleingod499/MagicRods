@@ -1,7 +1,8 @@
 extends Node
 
 # MagicRods
-# A small shop for magic fishing rods; the first one is a rod made of animated lightning. A draggable fishing-rod button
+# A small shop for magic fishing rods: the Lightning Rod (animated lightning) and the Ice Rod (a see-through ice-blue rod that
+# pours icy fog). A draggable fishing-rod button
 # (same look as the pet and plushie buttons) opens a menu with one row per rod. Buy puts the rod in your inventory and you
 # equip it from the inventory like any other rod. Once you own it, click its name in the menu to open a color slider
 # (it runs from black through the rainbow to white); the name in the menu and your rod change color as you drag. A small
@@ -26,24 +27,29 @@ extends Node
 #  - The game rebuilds other players' rods every few seconds, so _keep_fresh puts the lightning back every frame.
 #  - Price: PRICE (0 = free while testing). A price above 0 is taken from PlayerData.money.
 
-const VERSION = "2.4.7"
+const VERSION = "2.5.0"
 const ID = "MagicRods"                       # our mod id, also the first half of every item id ("MagicRods.storm_rod")
 const PREFIX = "[MagicRods] "
-const FX_SCRIPT = "res://mods/MagicRods/lightning_fx.gd"
-const FX_NAME = "LightningFx"
+const FX_NAME = "MagicRodFx"
+# The rods in the shop. "default_color" null = the rod starts on the slider (at DEFAULT_POSITION); a Color = the rod has its
+# own default color that is not on the slider (the slider only takes over once you move it). "wire" is the method ItemForge
+# asks for the color string that travels with the rod.
+const RODS = [
+	{"id": "lightning_rod", "name": "Lightning Rod", "fx": "res://mods/MagicRods/lightning_fx.gd", "default_color": null, "wire": "_wire_lightning"},
+	{"id": "ice_rod", "name": "Ice Rod", "fx": "res://mods/MagicRods/ice_fx.gd", "default_color": Color(0.62, 0.88, 1.0), "wire": "_wire_ice"},
+]
 const CONFIG_PATH = "user://magic_rods.json"
 const POPUP_ID = "MAGICRODS"
 const DEFAULT_POS = Vector2(16, 190)            # under the EtherPets paw (16, 140)
 const SCAN_EVERY = 0.25            # seconds between looking at the players
 const RANGE = 45.0                 # meters from the camera; farther rods stay normal (saves work)
 const MAX_RODS = 12                # most lightning rods drawn at once (the nearest ones win)
-const ROD = "lightning_rod"        # the item file (without .tres) and the second half of the Lure item id
-const ROD_NAME = "Lightning Rod"
 const DEFAULT_POSITION = 0.62      # where the slider starts (blue)
 
 var price = 0                      # 0 = free while testing
 
-var fx_script = null
+var fx_scripts = {}                # rod id -> the effect script
+var ui = {}                        # rod id -> that rod's menu parts and slider state (see _build_row)
 var Lure = null
 var Forge = null
 var enabled = false              # true once Lure and ItemForge are found and the rods are registered
@@ -53,18 +59,9 @@ var fresh_players = []           # the players that had lightning at the last sc
 var layer
 var button
 var menu
-var name_button                  # the rod's name in the menu; click it (once you own the rod) to show the color slider
-var swatch
-var bar                          # the color slider (a Control we draw ourselves)
-var buy_button
-var price_label
 var speaker
-var slider_row
-var reset_button                 # "Default color": puts the slider back to the default blue
-var bar_value = DEFAULT_POSITION # 0..1 along the slider
 var muted = false
 var crack_sound = ""             # the sound id ItemForge gives us for the crack
-var bar_drag = false
 var note
 var menu_open = false
 var btn_hover = false
@@ -78,7 +75,8 @@ var note_until = 0.0
 var clock = 0.0
 
 func _ready():
-	fx_script = load(FX_SCRIPT)
+	for d in RODS:
+		fx_scripts[d["id"]] = load(d["fx"])
 	# Also run _keep_fresh right before every frame is drawn, after all game code has run: when the game rebuilds a rod during
 	# a frame, the plain rod (and its light gray reel) must never reach the screen even once. (_process alone can run before
 	# the game's own update in the same frame.)
@@ -102,48 +100,55 @@ func _ready():
 	enabled = true
 	print(PREFIX, VERSION, " loaded")
 
-# Two calls per rod: Lure adds the item to the game, ItemForge adds the network safety (and the look-alike for players
-# without the mod). The item id must be the same pair in both: ("MagicRods", "storm_rod").
 func _register_rods():
 	# the crack: a short, loud-ish thunder snap (registered as a game sound so every player's sound manager has it)
 	crack_sound = Forge.register_sound(ID, "crack", "mod://crack.ogg", {"volume_db": -4.0, "unit_size": 4.0, "max_distance": 45.0})
-	Lure.add_content(ID, ROD, "mod://" + ROD + ".tres", [])
-	# no look is given here: the lightning is ours (lightning_fx.gd). ItemForge needs to know the rod exists (network
-	# safety) and calls _on_cast on every client with the mod when a player holding the rod casts.
-	# "wire_data" (ItemForge 0.2.0 and newer): our color travels with the rod so other players see the color you picked
-	# "reel" (ItemForge 0.4.0 and newer): a reel built from parts, a dark metal body with plates, knob and a small light in
-	# the lightning color (lightning_fx.gd tints them every frame) and a crank that spins while a fish is reeled in
-	var reel = {"parts": {"side": "out", "size": 1.0, "body": Color(0.16, 0.17, 0.2), "plates": Color(0.3, 0.75, 1.0), "plates_glow": true,
-		"handle": Color(0.1, 0.1, 0.12), "knob": Color(0.3, 0.75, 1.0), "glow": 1.5, "thread": Color(0.85, 0.9, 1.0),
-		"light": {"color": Color(0.3, 0.75, 1.0), "energy": 0.4, "range": 0.5}}}
-	Forge.register_rod(ID, ROD, {"on_cast": [self, "_on_cast"], "wire_data": [self, "_wire_color"], "reel": reel})
+	for d in RODS:
+		Lure.add_content(ID, d["id"], "mod://" + d["id"] + ".tres", [])
+		# no look is given here: the effects are ours (lightning_fx.gd, ice_fx.gd). ItemForge needs to know the rod exists
+		# (network safety) and calls _on_cast on every client with the mod when a player holding the rod casts.
+		# "wire_data" (ItemForge 0.2.0 and newer): our color travels with the rod so other players see the color you picked
+		# "reel" (ItemForge 0.4.0 and newer): a reel built from parts (plates, knob and a small light that the effect scripts
+		# tint every frame to the rod's color) and a crank that spins while a fish is reeled in
+		Forge.register_rod(ID, d["id"], {"on_cast": [self, "_on_cast"], "wire_data": [self, d["wire"]], "reel": _reel_for(d["id"])})
 	if not Forge.has_method("register_reel"):
-		print(PREFIX + "ItemForge is older than 0.4.0: the rod has no reel. Update ItemForge.")
+		print(PREFIX + "ItemForge is older than 0.4.0: the rods have no reel. Update ItemForge.")
 	if not Forge.has_method("forge_data_of"):
 		print(PREFIX + "ItemForge is older than 0.2.0: colors are not shared with other players. Update ItemForge.")
 
-# The string ItemForge sends with the rod: our color as six hex digits (RRGGBB).
-func _wire_color():
-	return _my_color().to_html(false)
+func _reel_for(rid):
+	if rid == "ice_rod":
+		# pale frosted metal with glowing ice plates and a glowing knob
+		return {"parts": {"side": "out", "size": 1.0, "body": Color(0.62, 0.78, 0.9), "plates": Color(0.62, 0.88, 1.0), "plates_glow": true,
+			"handle": Color(0.5, 0.68, 0.82), "knob": Color(0.62, 0.88, 1.0), "glow": 1.2, "thread": Color(0.85, 0.95, 1.0),
+			"light": {"color": Color(0.62, 0.88, 1.0), "energy": 0.3, "range": 0.5}}}
+	return {"parts": {"side": "out", "size": 1.0, "body": Color(0.16, 0.17, 0.2), "plates": Color(0.3, 0.75, 1.0), "plates_glow": true,
+		"handle": Color(0.1, 0.1, 0.12), "knob": Color(0.3, 0.75, 1.0), "glow": 1.5, "thread": Color(0.85, 0.9, 1.0),
+		"light": {"color": Color(0.3, 0.75, 1.0), "energy": 0.4, "range": 0.5}}}
 
-# The color a rod should wear: yours for your own rod, otherwise what its owner sent (default blue when nothing valid came).
-func _color_for(player):
+func _wire_lightning():
+	return _my_color("lightning_rod").to_html(false)
+
+func _wire_ice():
+	return _my_color("ice_rod").to_html(false)
+
+func _color_for(player, rid):
 	if player.is_in_group("controlled_player"):
-		return _my_color()
+		return _my_color(rid)
 	if Forge != null and Forge.has_method("forge_data_of"):
 		var text = str(Forge.forge_data_of(player.get("held_item")))
 		if text.length() == 6 and text.is_valid_hex_number():
 			return Color(text)
-	return fx_script.DEFAULT_COLOR
+	return fx_scripts[rid].DEFAULT_COLOR
 
-# ItemForge calls this on every screen with the mod when a player holding the rod casts the line.
 func _on_cast(ctx):
+	var rid = _rod_id_of(ctx.player.get("held_item"))
 	var rod = _rod_of(ctx.player)
 	if rod != null:
 		var fx = rod.get_node_or_null(FX_NAME)
 		if fx != null:
 			fx.crack()
-	if not muted and crack_sound != "":
+	if rid == "lightning_rod" and not muted and crack_sound != "":
 		ctx.sound(crack_sound)
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -179,7 +184,8 @@ func _keep_fresh():
 		var rod = _rod_of(p)
 		if rod == null or rod.get_node_or_null(FX_NAME) != null:
 			continue
-		if not _is_ours(p.get("held_item")):
+		var rid = _rod_id_of(p.get("held_item"))
+		if rid == "":
 			continue
 		if not (p in fresh_players):
 			# a rod just taken out (or a player who just arrived): dress it now instead of at the next scan, within the limits
@@ -190,14 +196,15 @@ func _keep_fresh():
 			if cam != null and p.global_transform.origin.distance_to(cam.global_transform.origin) > RANGE:
 				continue
 			fresh_players.append(p)
-		_attach(p, rod)
+		_attach(p, rod, rid)
 
-func _attach(p, rod):
-	var fx = fx_script.new()
+func _attach(p, rod, rid):
+	var fx = fx_scripts[rid].new()
 	fx.name = FX_NAME
+	fx.rod_id = rid
 	rod.add_child(fx)
 	fx.attach(rod, p.get("bobber_line"))
-	fx.set_color(_color_for(p))
+	fx.set_color(_color_for(p, rid))
 	fx.call("_process", 0.0)       # build this frame's picture now (bolts, reel tint), so no plain frame is ever drawn
 	return fx
 
@@ -210,15 +217,23 @@ func _rod_of(player):
 		return null
 	return rod
 
-# Is this the held item of one of our rods? ItemForge answers with the item key ("MagicRods.lightning_rod"): for your own
-# rod it is the item id, for another player it is decoded from the hidden tag.
-func _is_ours(item):
+func _rod_id_of(item):
 	if typeof(item) != TYPE_DICTIONARY:
-		return false
+		return ""
 	# your own rod carries the item id itself; other players' rods carry ItemForge's hidden tag
-	if str(item.get("id", "")) == _key():
-		return true
-	return Forge != null and Forge.has_method("forge_key_of") and Forge.forge_key_of(item) == _key()
+	var id = str(item.get("id", ""))
+	for d in RODS:
+		if id == _key(d["id"]):
+			return d["id"]
+	if Forge != null and Forge.has_method("forge_key_of"):
+		var k = str(Forge.forge_key_of(item))
+		for d in RODS:
+			if k == _key(d["id"]):
+				return d["id"]
+	return ""
+
+func _is_ours(item):
+	return _rod_id_of(item) != ""
 
 func _scan():
 	if not enabled:
@@ -238,10 +253,14 @@ func _scan():
 			continue
 		var existing = rod.get_node_or_null(FX_NAME)
 		var d = p.global_transform.origin.distance_to(cam_pos) if cam else 0.0
-		if not _is_ours(p.get("held_item")) or d > RANGE:
+		var rid = _rod_id_of(p.get("held_item"))
+		if rid == "" or d > RANGE:
 			if existing: _remove(existing)
 			continue
-		wanted.append([d, p, rod, existing])
+		if existing and existing.rod_id != rid:
+			_remove(existing)
+			existing = null
+		wanted.append([d, p, rod, existing, rid])
 	wanted.sort_custom(self, "_by_distance")
 	var fresh = []
 	for i in range(wanted.size()):
@@ -251,9 +270,9 @@ func _scan():
 			continue
 		var fx = w[3]
 		if fx == null:
-			fx = _attach(w[1], w[2])
-		# your own rod wears the color you picked; other players' rods wear the color they sent (default blue if none)
-		fx.set_color(_color_for(w[1]))
+			fx = _attach(w[1], w[2], w[4])
+		# your own rod wears the color you picked; other players' rods wear the color they sent (default if none)
+		fx.set_color(_color_for(w[1], w[4]))
 		fresh.append(w[1])
 	fresh_players = fresh
 
@@ -298,23 +317,28 @@ func _remove(fx):
 # Buying
 # ---------------------------------------------------------------------------------------------------------------
 
-func _key():
-	return ID + "." + ROD
+func _key(rid):
+	return ID + "." + rid
 
-# Does the inventory already hold the rod?
-func _owned():
+func _def(rid):
+	for d in RODS:
+		if d["id"] == rid:
+			return d
+	return RODS[0]
+
+func _owned(rid):
 	for item in PlayerData.inventory:
-		if str(item.get("id", "")) == _key():
+		if str(item.get("id", "")) == _key(rid):
 			return true
 	return false
 
-func _buy():
-	if not enabled or _owned():
+func _buy(rid):
+	if not enabled or _owned(rid):
 		return
 	if price > 0 and PlayerData.money < price:
 		_note("Not enough money")
 		return
-	var ref = PlayerData._add_item(_key(), -1, 1.0, 0, [], false)
+	var ref = PlayerData._add_item(_key(rid), -1, 1.0, 0, [], false)
 	if not (ref is int) or ref == -1:
 		_note("Could not add the rod")
 		return
@@ -338,10 +362,16 @@ func _bar_color(v):
 		return Color.from_hsv(0.83, 1.0, 1.0).linear_interpolate(Color(1, 1, 1), (v - 0.90) / 0.06)
 	return Color(1, 1, 1)
 
-func _my_color():
-	return _bar_color(bar_value)
+func _my_color(rid):
+	var s = ui[rid]
+	var d = _def(rid)
+	if d["default_color"] != null and not s["custom"]:
+		return d["default_color"]
+	return _bar_color(s["value"])
 
-func _draw_bar():
+func _draw_bar(rid):
+	var s = ui[rid]
+	var bar = s["bar"]
 	var size = bar.rect_size
 	var step = 2.0
 	var x = 0.0
@@ -349,44 +379,51 @@ func _draw_bar():
 		bar.draw_rect(Rect2(x, 3, step + 0.5, size.y - 6), _bar_color((x + step * 0.5) / size.x))
 		x += step
 	bar.draw_rect(Rect2(0, 3, size.x, size.y - 6), Color(1, 1, 1, 0.55), false)
-	var mx = clamp(bar_value, 0.0, 1.0) * size.x
+	if _def(rid)["default_color"] != null and not s["custom"]:
+		return                                  # on the rod's own default color: no handle until you move the slider
+	var mx = clamp(s["value"], 0.0, 1.0) * size.x
 	bar.draw_rect(Rect2(mx - 3, 0, 6, size.y), Color(1, 1, 1, 0.95))
 	bar.draw_rect(Rect2(mx - 3, 0, 6, size.y), Color(0, 0, 0, 0.7), false)
 
-func _on_bar_input(event):
+func _on_bar_input(event, rid):
+	var s = ui[rid]
 	if event is InputEventMouseButton and event.button_index == BUTTON_LEFT:
-		bar_drag = event.pressed
+		s["drag"] = event.pressed
 		if event.pressed:
-			_set_bar(event.position.x)
+			_set_bar(event.position.x, rid)
 		else:
 			_save_config()
 			_share_color()
-		bar.accept_event()
-	elif event is InputEventMouseMotion and bar_drag:
-		_set_bar(event.position.x)
-		bar.accept_event()
+		s["bar"].accept_event()
+	elif event is InputEventMouseMotion and s["drag"]:
+		_set_bar(event.position.x, rid)
+		s["bar"].accept_event()
 
-func _set_bar(x):
-	bar_value = clamp(x / max(1.0, bar.rect_size.x), 0.0, 1.0)
-	_apply_color()
+func _set_bar(x, rid):
+	var s = ui[rid]
+	s["value"] = clamp(x / max(1.0, s["bar"].rect_size.x), 0.0, 1.0)
+	s["custom"] = true
+	_apply_color(rid)
 
-# The name in the menu, the swatch and your rod all follow the slider.
-func _apply_color():
-	var c = _my_color()
-	swatch.color = c
+func _apply_color(rid):
+	var s = ui[rid]
+	var c = _my_color(rid)
+	s["swatch"].color = c
 	var dark = max(c.r, max(c.g, c.b)) < 0.3          # black on the dark glass could not be read: give the name a light backing
 	for k in ["font_color", "font_color_hover", "font_color_pressed", "font_color_disabled"]:
-		name_button.add_color_override(k, c)
+		s["name_button"].add_color_override(k, c)
 	var back = _glass(Color(0.85, 0.9, 1.0, 0.8), Color(1, 1, 1, 0.6), 6, 0) if dark else StyleBoxEmpty.new()
 	for k in ["normal", "hover", "pressed", "disabled"]:
-		name_button.add_stylebox_override(k, back)
-	bar.update()
+		s["name_button"].add_stylebox_override(k, back)
+	s["bar"].update()
 	scan = SCAN_EVERY               # let the held rod pick the color up on the next frame
 
-func _reset_color():
-	bar_value = DEFAULT_POSITION
-	_apply_color()
-	bar.update()
+func _reset_color(rid):
+	var s = ui[rid]
+	s["value"] = DEFAULT_POSITION
+	s["custom"] = false
+	_apply_color(rid)
+	s["bar"].update()
 	_save_config()
 	_share_color()
 
@@ -395,11 +432,12 @@ func _share_color():
 	if Forge != null and Forge.has_method("refresh_held"):
 		Forge.refresh_held()
 
-func _toggle_slider():
-	if not _owned():
+func _toggle_slider(rid):
+	if not _owned(rid):
 		_note("Buy the rod first, then click its name to pick a color")
 		return
-	slider_row.visible = not slider_row.visible
+	var row = ui[rid]["slider_row"]
+	row.visible = not row.visible
 	_place_menu()
 	call_deferred("_place_menu")
 
@@ -408,19 +446,19 @@ func _toggle_sound():
 	speaker.update()
 	_save_config()
 
-var reset_hover = false
-func _on_reset_hover(on):
-	reset_hover = on
-	reset_button.update()
+func _on_reset_hover(on, rid):
+	ui[rid]["reset_hover"] = on
+	ui[rid]["reset_button"].update()
 
-func _on_reset_input(event):
+func _on_reset_input(event, rid):
 	if event is InputEventMouseButton and event.button_index == BUTTON_LEFT and not event.pressed:
-		reset_button.accept_event()
-		_reset_color()
+		ui[rid]["reset_button"].accept_event()
+		_reset_color(rid)
 
-func _draw_reset():
+func _draw_reset(rid):
+	var reset_button = ui[rid]["reset_button"]
 	var r = Rect2(Vector2(), reset_button.rect_size)
-	if reset_hover:
+	if ui[rid]["reset_hover"]:
 		reset_button.draw_style_box(_glass(Color(0.3, 1.0, 1.0, 0.30), Color(0.8, 1.0, 1.0, 0.8), 8, 0), r)
 	else:
 		reset_button.draw_style_box(_glass(Color(0.2, 0.9, 0.95, 0.16), Color(0.55, 1.0, 1.0, 0.5), 8, 0), r)
@@ -513,72 +551,12 @@ func _build_ui():
 	_glass_button(close)
 	head.add_child(close)
 
-	column.add_child(_small_label("Buy the rod, then equip it from your inventory"))
+	column.add_child(_small_label("Buy a rod, then equip it from your inventory"))
 
-	var row = HBoxContainer.new()
-	row.add_constant_override("separation", 8)
-	column.add_child(row)
-	# a plain Control, not a Button: a Button is never smaller than one line of text, which made it tall and narrow
-	speaker = Control.new()
-	speaker.rect_min_size = Vector2(28, 28)
-	speaker.mouse_filter = Control.MOUSE_FILTER_STOP
-	speaker.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	speaker.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	speaker.hint_tooltip = "Sound on / off"
-	speaker.connect("gui_input", self, "_on_speaker_input")
-	speaker.connect("mouse_entered", self, "_on_speaker_hover", [true])
-	speaker.connect("mouse_exited", self, "_on_speaker_hover", [false])
-	speaker.connect("draw", self, "_draw_speaker")
-	row.add_child(speaker)
-	swatch = ColorRect.new()
-	swatch.rect_min_size = Vector2(12, 12)
-	swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	row.add_child(swatch)
-	name_button = Button.new()
-	name_button.text = ROD_NAME
-	name_button.align = Button.ALIGN_LEFT
-	name_button.focus_mode = Control.FOCUS_NONE
-	name_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	name_button.hint_tooltip = "Click to change the color"
-	name_button.connect("pressed", self, "_toggle_slider")
-	row.add_child(name_button)
-	price_label = Label.new()
-	price_label.text = "free" if price <= 0 else str(price)
-	price_label.rect_min_size = Vector2(40, 0)
-	price_label.align = Label.ALIGN_RIGHT
-	price_label.add_color_override("font_color", Color(0.75, 0.95, 1.0))
-	row.add_child(price_label)
-	buy_button = Button.new()
-	buy_button.text = "Buy"
-	buy_button.rect_min_size = Vector2(76, 0)
-	buy_button.focus_mode = Control.FOCUS_NONE
-	buy_button.connect("pressed", self, "_buy")
-	_glass_button(buy_button)
-	row.add_child(buy_button)
-
-	# the color slider, shown when you click the rod's name (only once you own the rod)
-	slider_row = VBoxContainer.new()
-	slider_row.add_constant_override("separation", 4)
-	slider_row.visible = false
-	column.add_child(slider_row)
-	bar = Control.new()
-	bar.rect_min_size = Vector2(250, 20)
-	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bar.mouse_filter = Control.MOUSE_FILTER_STOP
-	bar.connect("draw", self, "_draw_bar")
-	bar.connect("gui_input", self, "_on_bar_input")
-	slider_row.add_child(bar)
-	reset_button = Control.new()                       # a plain Control: a Button is never thinner than one text line
-	reset_button.rect_min_size = Vector2(150, 24)
-	reset_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER     # centered under the slider
-	reset_button.mouse_filter = Control.MOUSE_FILTER_STOP
-	reset_button.hint_tooltip = "Put the rod back to its normal blue"
-	reset_button.connect("gui_input", self, "_on_reset_input")
-	reset_button.connect("mouse_entered", self, "_on_reset_hover", [true])
-	reset_button.connect("mouse_exited", self, "_on_reset_hover", [false])
-	reset_button.connect("draw", self, "_draw_reset")
-	slider_row.add_child(reset_button)
-	_apply_color()
+	for d in RODS:
+		_build_row(column, d)
+	for d in RODS:
+		_apply_color(d["id"])
 
 	note = _small_label("")
 	note.visible = false
@@ -599,12 +577,14 @@ func _note(text):
 	_place_menu()
 
 func _refresh_rows():
-	var owned = _owned()
-	buy_button.text = "Owned" if owned else "Buy"
-	buy_button.disabled = owned
-	if not owned:
-		slider_row.visible = false
-	name_button.hint_tooltip = "Click to change the color" if owned else "Buy the rod to change its color"
+	for d in RODS:
+		var s = ui[d["id"]]
+		var owned = _owned(d["id"])
+		s["buy_button"].text = "Owned" if owned else "Buy"
+		s["buy_button"].disabled = owned
+		if not owned:
+			s["slider_row"].visible = false
+		s["name_button"].hint_tooltip = "Click to change the color" if owned else "Buy the rod to change its color"
 
 # The fishing rod icon, white like the paw and the bear: a bent rod, a reel, and a line with a hook and a bobber.
 func _draw_button():
@@ -797,7 +777,13 @@ func _glass_button(b):
 func _save_config():
 	var file = File.new()
 	if file.open(CONFIG_PATH, File.WRITE) == OK:
-		file.store_string(to_json({"x": button.rect_position.x, "y": button.rect_position.y, "color": bar_value, "muted": muted}))
+		var colors = {}
+		var customs = {}
+		for d in RODS:
+			colors[d["id"]] = ui[d["id"]]["value"]
+			customs[d["id"]] = ui[d["id"]]["custom"]
+		# "color" is the Lightning Rod's slider, as in versions before 2.5 (so an older copy still reads it)
+		file.store_string(to_json({"x": button.rect_position.x, "y": button.rect_position.y, "color": ui["lightning_rod"]["value"], "colors": colors, "custom": customs, "muted": muted}))
 		file.close()
 
 func _load_config():
@@ -811,7 +797,98 @@ func _load_config():
 	if data.has("x") and data.has("y"):
 		button.rect_position = Vector2(float(data["x"]), float(data["y"]))
 	if data.has("color"):
-		bar_value = clamp(float(data["color"]), 0.0, 1.0)
-		_apply_color()
+		ui["lightning_rod"]["value"] = clamp(float(data["color"]), 0.0, 1.0)
+	var colors = data.get("colors", {})
+	var customs = data.get("custom", {})
+	for d in RODS:
+		var rid = d["id"]
+		if typeof(colors) == TYPE_DICTIONARY and colors.has(rid):
+			ui[rid]["value"] = clamp(float(colors[rid]), 0.0, 1.0)
+		if typeof(customs) == TYPE_DICTIONARY and customs.has(rid):
+			ui[rid]["custom"] = bool(customs[rid])
+		_apply_color(rid)
 	muted = bool(data.get("muted", false))
 	speaker.update()
+
+
+# One row of the shop: [speaker (first rod only)] [swatch] [name] [price] [Buy], and under it the color slider with its
+# Default color button (hidden until you click the name of a rod you own).
+func _build_row(column, d):
+	var rid = d["id"]
+	var s = {"value": DEFAULT_POSITION, "custom": false, "drag": false, "reset_hover": false}
+	ui[rid] = s
+	var row = HBoxContainer.new()
+	row.add_constant_override("separation", 8)
+	column.add_child(row)
+	if rid == "lightning_rod":
+		# a plain Control, not a Button: a Button is never smaller than one line of text, which made it tall and narrow
+		speaker = Control.new()
+		speaker.rect_min_size = Vector2(28, 28)
+		speaker.mouse_filter = Control.MOUSE_FILTER_STOP
+		speaker.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		speaker.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		speaker.hint_tooltip = "Sound on / off"
+		speaker.connect("gui_input", self, "_on_speaker_input")
+		speaker.connect("mouse_entered", self, "_on_speaker_hover", [true])
+		speaker.connect("mouse_exited", self, "_on_speaker_hover", [false])
+		speaker.connect("draw", self, "_draw_speaker")
+		row.add_child(speaker)
+	else:
+		var gap = Control.new()                       # keeps the swatches in line (this rod has no sound button)
+		gap.rect_min_size = Vector2(28, 28)
+		row.add_child(gap)
+	var swatch = ColorRect.new()
+	swatch.rect_min_size = Vector2(12, 12)
+	swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(swatch)
+	var name_button = Button.new()
+	name_button.text = d["name"]
+	name_button.align = Button.ALIGN_LEFT
+	name_button.focus_mode = Control.FOCUS_NONE
+	name_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	name_button.hint_tooltip = "Click to change the color"
+	name_button.connect("pressed", self, "_toggle_slider", [rid])
+	row.add_child(name_button)
+	var price_label = Label.new()
+	price_label.text = "free" if price <= 0 else str(price)
+	price_label.rect_min_size = Vector2(40, 0)
+	price_label.align = Label.ALIGN_RIGHT
+	price_label.add_color_override("font_color", Color(0.75, 0.95, 1.0))
+	row.add_child(price_label)
+	var buy_button = Button.new()
+	buy_button.text = "Buy"
+	buy_button.rect_min_size = Vector2(76, 0)
+	buy_button.focus_mode = Control.FOCUS_NONE
+	buy_button.connect("pressed", self, "_buy", [rid])
+	_glass_button(buy_button)
+	row.add_child(buy_button)
+
+	# the color slider, shown when you click the rod's name (only once you own the rod)
+	var slider_row = VBoxContainer.new()
+	slider_row.add_constant_override("separation", 4)
+	slider_row.visible = false
+	column.add_child(slider_row)
+	var bar = Control.new()
+	bar.rect_min_size = Vector2(250, 20)
+	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bar.mouse_filter = Control.MOUSE_FILTER_STOP
+	bar.connect("draw", self, "_draw_bar", [rid])
+	bar.connect("gui_input", self, "_on_bar_input", [rid])
+	slider_row.add_child(bar)
+	var reset_button = Control.new()                   # a plain Control: a Button is never thinner than one text line
+	reset_button.rect_min_size = Vector2(150, 24)
+	reset_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER     # centered under the slider
+	reset_button.mouse_filter = Control.MOUSE_FILTER_STOP
+	reset_button.hint_tooltip = "Put the rod back to its normal color"
+	reset_button.connect("gui_input", self, "_on_reset_input", [rid])
+	reset_button.connect("mouse_entered", self, "_on_reset_hover", [true, rid])
+	reset_button.connect("mouse_exited", self, "_on_reset_hover", [false, rid])
+	reset_button.connect("draw", self, "_draw_reset", [rid])
+	slider_row.add_child(reset_button)
+	s["swatch"] = swatch
+	s["name_button"] = name_button
+	s["price_label"] = price_label
+	s["buy_button"] = buy_button
+	s["slider_row"] = slider_row
+	s["bar"] = bar
+	s["reset_button"] = reset_button
