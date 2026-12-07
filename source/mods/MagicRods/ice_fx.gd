@@ -7,7 +7,7 @@ extends Spatial
 #     see-through "ice" material (material_override on the skinned "Cylinder" mesh): pale blue, clear in the middle, bright
 #     and frosty at the edges (a fresnel rim) with a few glints. Removing the override gives the plain rod back.
 #  2. The fog is a CPUParticles node. Its particles live in world space (local_coords = false), so the cloud stays where
-#     it was made while the rod moves on, and drifts down because cold air sinks. Every frame we move the emitter to a
+#     it was made while the rod moves on, and falls down because cold air sinks. Every frame we move the emitter to a
 #     random spot along the bent rod, so the fog pours off the whole rod, a little more at the tip. The puff sprite is a
 #     soft round blob drawn in code (no image files).
 #  3. The fishing line gets the same ice material while it is out (the game's rope pieces, one material_override each).
@@ -147,33 +147,34 @@ func _grow_curve(a, b):
 	c.add_point(Vector2(1.0, b))
 	return c
 
-func _fade_ramp(peak):
+func _fade_ramp(peak, rise = 0.18):
 	var grad = Gradient.new()
 	grad.colors = PoolColorArray([Color(1, 1, 1, 0), Color(1, 1, 1, peak), Color(1, 1, 1, peak * 0.5), Color(1, 1, 1, 0)])
-	grad.offsets = PoolRealArray([0.0, 0.18, 0.6, 1.0])
+	grad.offsets = PoolRealArray([0.0, rise, 0.65, 1.0])
 	return grad
 
 func _make_fog():
 	# the steady fog: small, slow, sinking soft clouds that grow and fade
 	fog = CPUParticles.new()
-	fog.amount = 80
-	fog.lifetime = 2.4
+	fog.amount = 60
+	fog.lifetime = 1.9
 	fog.local_coords = false
 	fog.emitting = true
 	fog.emission_shape = CPUParticles.EMISSION_SHAPE_SPHERE
-	fog.emission_sphere_radius = 0.03
+	fog.emission_sphere_radius = 0.015
 	fog.direction = Vector3(0, -1, 0)
-	fog.spread = 70.0
-	fog.initial_velocity = 0.12
-	fog.initial_velocity_random = 0.8
-	fog.gravity = Vector3(0, -0.28, 0)
-	fog.damping = 0.25
+	fog.spread = 12.0
+	fog.initial_velocity = 0.05
+	fog.initial_velocity_random = 0.5
+	fog.gravity = Vector3(0, -0.9, 0)
+	fog.damping = 0.0
 	fog.angle = 360.0
 	fog.angle_random = 1.0
-	fog.scale_amount = 0.06
-	fog.scale_amount_random = 0.5
-	fog.scale_amount_curve = _grow_curve(0.6, 2.2)
-	fog.color_ramp = _fade_ramp(0.32)
+	fog.scale_amount = 0.05
+	fog.scale_amount_random = 0.4
+	fog.scale_amount_curve = _grow_curve(0.6, 1.5)
+	# faint while it is still next to the rod, thickest once it has fallen clear of it
+	fog.color_ramp = _fade_ramp(0.3, 0.35)
 	fog.mesh = _fog_mesh()
 	fog.set_as_toplevel(true)
 	add_child(fog)
@@ -239,9 +240,9 @@ func _process(delta):
 	if cyl != null and is_instance_valid(cyl) and cyl.material_override != rod_mat:
 		cyl.material_override = rod_mat
 	var spine = _spine()
-	# the fog: carry the emitter to a new spot on the rod each frame (more often near the tip), so the fog pours off all of it
+	# the fog: carry the emitter to a new spot on the rod each frame (more often near the tip), so the fog pours off all of it and falls straight down (not around it)
 	var f = pow(randf(), 0.7)
-	fog.global_transform = Transform(Basis(), _along(spine, f))
+	fog.global_transform = Transform(Basis(), _along(spine, f) + Vector3(0, -0.03, 0))
 	puff.global_transform = Transform(Basis(), spine[spine.size() - 1])
 	light.global_transform = Transform(Basis(), _along(spine, 0.7))
 	_style_line(true)
