@@ -1,6 +1,6 @@
 {
     "name": "MagicRods",
-    "version_number": "2.4.6",
+    "version_number": "2.4.7",
     "website_url": "https://github.com/faytleingod499/MagicRods",
     "description": "A Lightning Rod with crackling lightning, a lightning line, a glowing reel and a thunder crack. Pick its color in an in-game menu. Needs ItemForge. Coded with AI.",
     "dependencies": [
