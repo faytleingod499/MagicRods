@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.7.1
+- The rod effects are now taken off every rod the moment the game starts closing, instead of while it is tearing everything down. This is meant to stop a crash on quitting while a rod was out. Nothing else changes.
+
 ## 2.7.0
 - New **RGB** button next to Default color under each rod's slider. Turn it on and that rod's color slowly goes around the rainbow (one full turn every 30 seconds). The rod, its line and its reel follow, and so do the name and color square in the menu. Click it again, drag the slider or press Default color to stop. Each rod has its own switch, and it is remembered between sessions. Other players with the mod see the changing color too, in small steps every couple of seconds.
 

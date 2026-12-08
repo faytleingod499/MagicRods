@@ -1,6 +1,6 @@
 {
     "name": "MagicRods",
-    "version_number": "2.7.0",
+    "version_number": "2.7.1",
     "website_url": "https://github.com/faytleingod499/MagicRods",
     "description": "Three magic rods: a Lightning Rod with crackling lightning and thunder, a black Caster's Rod with runes and magic circles, and an Ice Rod that pours icy fog. Pick their colors in an in-game menu. Needs ItemForge. Coded with AI.",
     "dependencies": [
