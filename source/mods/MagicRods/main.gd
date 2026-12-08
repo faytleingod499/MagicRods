@@ -26,9 +26,10 @@ extends Node
 #  - The color is shared: ItemForge's "wire_data" carries it (six hex digits) in the hidden tag, so other players with the
 #    mod see the color you picked (default blue when no valid color arrives). The mute switch is only on your own screen.
 #  - The game rebuilds other players' rods every few seconds, so _keep_fresh puts the lightning back every frame.
-#  - Price: PRICE (0 = free while testing). A price above 0 is taken from PlayerData.money.
+#  - Price: price (1,000,000 each), taken from PlayerData.money.
+#  - Powers (speed, jump, fishing boosts, ice platforms, hover, blink, portals): powers.gd, a child node of this one.
 
-const VERSION = "2.7.2"
+const VERSION = "2.8.0"
 const ID = "MagicRods"                       # our mod id, also the first half of every item id ("MagicRods.storm_rod")
 const PREFIX = "[MagicRods] "
 const FX_NAME = "MagicRodFx"
@@ -40,6 +41,12 @@ const RODS = [
 	{"id": "ice_rod", "name": "Ice Rod", "fx": "res://mods/MagicRods/ice_fx.gd", "default_color": Color(0.62, 0.88, 1.0), "wire": "_wire_ice"},
 	{"id": "casters_rod", "name": "Caster's Rod", "fx": "res://mods/MagicRods/caster_fx.gd", "default_color": Color(0.25, 0.6, 1.0), "wire": "_wire_caster"},
 ]
+# What each rod does while you hold it (shown when you point at its name in the menu; the powers are in powers.gd).
+const POWER_TEXT = {
+	"lightning_rod": "While held: 3x reel speed and catch rate, +25% experience, 10x running speed and jump height.",
+	"ice_rod": "While held: rain fish without rain, 3x rare fish, +25% experience, 2x jump height, an ice platform at the top of each jump (melts after 30 s).",
+	"casters_rod": "While held: 2x reel speed and catch rate, +50 rod power, hover over water, jump in the air to blink forward, hold right-click to aim and let go to open a portal (two link up).",
+}
 const CONFIG_PATH = "user://magic_rods.json"
 const POPUP_ID = "MAGICRODS"
 const DEFAULT_POS = Vector2(16, 190)            # under the EtherPets paw (16, 140)
@@ -50,7 +57,8 @@ const DEFAULT_POSITION = 0.62      # where the slider starts (blue)
 const RGB_PERIOD = 30.0            # seconds for the RGB button to go once around the rainbow
 const RGB_SHARE_EVERY = 2.0        # seconds between sending the cycling color to the other players
 
-var price = 0                      # 0 = free while testing
+var price = 1000000                # in game money, taken from PlayerData.money on Buy
+var powers = null                  # powers.gd: what each rod does while you hold it
 
 var fx_scripts = {}                # rod id -> the effect script
 var ui = {}                        # rod id -> that rod's menu parts and slider state (see _build_row)
@@ -137,6 +145,10 @@ func _ready():
 		print(PREFIX + "Lure or ItemForge was not found, so the rods were not added.")
 		return
 	_register_rods()
+	powers = load("res://mods/MagicRods/powers.gd").new()
+	powers.name = "Powers"
+	powers.main = self
+	add_child(powers)
 	enabled = true
 	print(PREFIX, VERSION, " loaded")
 
@@ -414,6 +426,15 @@ func _owned(rid):
 		if str(item.get("id", "")) == _key(rid):
 			return true
 	return false
+
+# 1000000 -> "$1,000,000"
+func _money(n):
+	var t = str(int(n))
+	var out = ""
+	while t.length() > 3:
+		out = "," + t.right(t.length() - 3) + out
+		t = t.left(t.length() - 3)
+	return "$" + t + out
 
 func _buy(rid):
 	if not enabled or _owned(rid):
@@ -731,7 +752,7 @@ func _refresh_rows():
 		s["buy_button"].disabled = owned
 		if not owned:
 			s["slider_row"].visible = false
-		s["name_button"].hint_tooltip = "Click to change the color" if owned else "Buy the rod to change its color"
+		s["name_button"].hint_tooltip = (POWER_TEXT.get(d["id"], "") + "\n" + ("Click to change the color" if owned else "Buy the rod to change its color")).strip_edges()
 
 # The fishing rod icon, white like the paw and the bear: a bent rod, a reel, and a line with a hook and a bobber.
 func _draw_button():
@@ -1002,7 +1023,7 @@ func _build_row(column, d):
 	name_button.connect("pressed", self, "_toggle_slider", [rid])
 	row.add_child(name_button)
 	var price_label = Label.new()
-	price_label.text = "free" if price <= 0 else str(price)
+	price_label.text = "free" if price <= 0 else _money(price)
 	price_label.rect_min_size = Vector2(40, 0)
 	price_label.align = Label.ALIGN_RIGHT
 	price_label.add_color_override("font_color", Color(0.75, 0.95, 1.0))

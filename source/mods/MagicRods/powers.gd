@@ -1,0 +1,734 @@
+extends Node
+
+# MagicRods powers: what each rod does for you while you hold it.
+#  Lightning Rod: 3x reel speed, 3x catch rate, +25% experience, 10x walk/run speed, 10x jump height.
+#  Ice Rod: rain fish anywhere, 3x chance of rare fish, +25% experience, 2x jump height, and an ice platform appears under
+#           you at the top of every jump (it melts after 30 seconds).
+#  Caster's Rod: 2x reel speed, 2x catch rate, +50 rod power, you hover over water (walk across it), a jump in the air
+#                blinks you forward (3x a belly slide) instead of the belly slide, and right-click places portals: hold to
+#                aim at the reticle, let go to open a portal there. The first is the rod's color, the second its inverse;
+#                walking into one brings you out of the other. A third portal moves the first one, and so on.
+#
+# How it hooks into the game without changing its scripts:
+#  - Speeds, jump height and the fishing multipliers are the player's own variables (walk_speed, jump_height,
+#    catch_drink_boost, catch_drink_reel, catch_drink_xp; the last three are what the game's catch drinks use). _scale
+#    multiplies them while a rod is held and divides them back afterwards. If the game itself changes one (a drink starts or
+#    ends) we take the new value as the base, so drinks and rods stack.
+#  - Rod power: the game sets rod_damage from your upgrade level when you cast; we add 50 on top before the fish fight.
+#  - Rain and rare fish: the Ice Rod swaps in modified loot tables (rain fish mixed into the lake and ocean tables at the
+#    game's own rain share, rare fish weighted 3x) and puts the originals back when you put the rod away.
+#  - Movement: this node runs right after the player's own movement every physics frame (process_priority 50).
+#  - Ice platforms and the hover floor are StaticBodies on collision layer 2: the player collides with it, but the game's
+#    raycasts (casting, the "safe ground" check that sets where you respawn) do not see it.
+#  - Other players: ice platforms, portals and blinks are sent as actor actions on your own player with names the game
+#    does not know (_mr_ice, _mr_portal, _mr_blink). The game drops those; the listener below reads them first on every
+#    player's game that has MagicRods. Players without the mod see nothing.
+
+const POWERS = {
+	"lightning_rod": {"speed": 10.0, "jump": 10.0, "reel": 3.0, "catch": 3.0, "xp": 1.25},
+	"ice_rod": {"jump": 2.0, "xp": 1.25, "rain": true, "rare": 3.0, "platform": true},
+	"casters_rod": {"reel": 2.0, "catch": 2.0, "power": 50, "hover": true, "blink": true, "portals": true},
+}
+const POWER_TABLE = [1, 3, 10, 20, 35, 50, 70, 90, 125]   # the game's rod_damage per rod power level (player.gd)
+const FISH_TABLES = ["lake", "ocean", "deep", "prehistoric", "rain", "alien", "void"]
+const RAIN_INTO = ["lake", "ocean"]
+const RAIN_SHARE = 0.08            # in the rain the game turns 8% of catches into rain fish; the Ice Rod does the same anywhere
+const FEET = 0.994                 # the player's origin is this far above its feet (capsule 0.1 radius, 1.788 height)
+const FLOOR_LAYER = 2              # collision layer the player hits but the game's raycasts don't
+const PLATFORM_LIFE = 30.0
+const PLATFORM_FADE = 3.0          # the last seconds it melts away
+const PLATFORM_SIZE = Vector3(1.6, 0.14, 1.6)
+const PLATFORM_MIN_RISE = 0.6      # meters you must have risen for a platform (no platform from tiny hops)
+const MAX_PLATFORMS = 10           # per player; the oldest melts first
+const HOVER = 0.25                 # meters above the water you float with the Caster's Rod
+const BLINK_DISTANCE = 17.0        # 3x a belly slide from a jump (5.7 m measured with the real player in the sandbox)
+const PORTAL_RANGE = 60.0
+const PORTAL_SIZE = Vector2(1.5, 2.1)
+const PORTAL_REACH = 0.9           # how close to the middle of a portal you must be to go through
+const PORTAL_REFRESH = 10.0        # seconds between re-sending your portals (for players who join later)
+const AIM_MASK = 0x7FFFFFFF & ~FLOOR_LAYER & ~8     # everything but our floors and players (layer 8)
+const BLOCK_MASK = 1 | 268435456                     # what stops a player (the player's own mask without our layer)
+const MAX_MESSAGES = 30            # per player per 10 seconds; more is ignored
+
+var main                           # main.gd, for colors and which rod a player holds
+var me = null                      # the player we last adjusted
+var scaled = {}                    # property -> [factor, value we wrote]
+var loot_saved = {}                # loot table name -> the original (while the Ice Rod is held)
+var water_detect_off = false
+var hover_body = null
+var was_rising = false
+var rise_from = 0.0
+var platform_done = false
+var was_diving = false
+var platforms = {}                 # sender steam id -> [platform nodes], oldest first
+var portals = {}                   # sender steam id -> [portal A or null, portal B or null]
+var next_slot = 0                  # which of your two portals the next one replaces
+var aiming = false
+var reticle = null
+var preview = null
+var portal_shader = null
+var exit_lock = null               # the portal you just came out of: no going back in until you have left it
+var portal_cool = 0.0
+var refresh = 0.0
+var tidy = 0.0
+var message_log = {}               # sender -> [times]
+var listener = null
+
+# Reads our actions out of the game's queue before the players' own code throws them away (it runs before the actors).
+class MessageReader extends Node:
+	var powers
+	func _ready():
+		process_priority = -45
+	func _physics_process(_delta):
+		powers._read_messages()
+
+func _ready():
+	process_priority = 50
+	listener = MessageReader.new()
+	listener.name = "MagicRodsListener"
+	listener.powers = self
+	add_child(listener)
+	_build_reticle()
+
+func _exit_tree():
+	_restore_loot()
+	if me != null and is_instance_valid(me):
+		for prop in scaled.keys():
+			_scale(me, prop, 1.0)
+		if water_detect_off and me.has_node("water_detect"):
+			me.get_node("water_detect").set_deferred("monitoring", true)
+	for list in platforms.values():
+		for n in list:
+			if is_instance_valid(n): n.queue_free()
+	for pair in portals.values():
+		for n in pair:
+			if n != null and is_instance_valid(n): n.queue_free()
+	if hover_body != null and is_instance_valid(hover_body): hover_body.queue_free()
+	portal_shader = null
+
+func _my_id():
+	var id = Network.get("STEAM_ID")
+	return id if typeof(id) == TYPE_INT else 0
+
+func _local_player():
+	for p in get_tree().get_nodes_in_group("controlled_player"):
+		if is_instance_valid(p) and not p.is_queued_for_deletion():
+			return p
+	return null
+
+func held_rod(p):
+	if p == null or main == null:
+		return ""
+	return main._rod_id_of(p.get("held_item"))
+
+func powers_of(rid):
+	return POWERS.get(rid, {})
+
+func _physics_process(delta):
+	var p = _local_player()
+	if p == null:
+		return
+	step(p, delta)
+
+# Everything for your own player, once per physics frame right after the game moved it. (Tests call this directly.)
+func step(p, delta):
+	if p != me:
+		scaled = {}
+		water_detect_off = false
+		me = p
+	var pw = powers_of(held_rod(p))
+	var speed = pw.get("speed", 1.0)
+	_scale(p, "walk_speed", speed)
+	_scale(p, "sprint_speed", speed)
+	_scale(p, "accel", speed)
+	_scale(p, "jump_height", pw.get("jump", 1.0))
+	_scale(p, "catch_drink_boost", pw.get("catch", 1.0))
+	_scale(p, "catch_drink_reel", pw.get("reel", 1.0))
+	_scale(p, "catch_drink_xp", pw.get("xp", 1.0))
+	if pw.has("power"):
+		var lvl = int(clamp(PlayerData.rod_power_level, 0, POWER_TABLE.size() - 1))
+		if p.rod_damage == POWER_TABLE[lvl]:
+			p.rod_damage = POWER_TABLE[lvl] + pw["power"]
+	if pw.has("rain") or pw.has("rare"):
+		_patch_loot(pw.get("rain", false), pw.get("rare", 1.0))
+	else:
+		_restore_loot()
+	_platform_check(p, pw.get("platform", false))
+	_hover(p, pw.get("hover", false))
+	_blink(p, pw.get("blink", false))
+	_portal_touch(p, delta)
+	_tick_platforms(delta)
+	refresh += delta
+	if refresh >= PORTAL_REFRESH:
+		refresh = 0.0
+		_resend_portals(p)
+	tidy += delta
+	if tidy >= 1.0:
+		tidy = 0.0
+		_tidy_owners()
+
+# Multiply a player variable by f (1.0 = put it back). If the game changed it since we last wrote it, its new value is the base.
+func _scale(p, prop, f):
+	var cur = p.get(prop)
+	if cur == null:
+		return
+	var st = scaled.get(prop)
+	if st == null and f == 1.0:
+		return
+	var base = float(cur)
+	if st != null and abs(float(cur) - st[1]) < 0.0001:
+		base = st[1] / st[0]
+	var v = base * f
+	p.set(prop, v)
+	if f == 1.0:
+		scaled.erase(prop)
+	else:
+		scaled[prop] = [f, v]
+
+# ---------------------------------------------------------------------------------------------------------------
+# Ice Rod: loot tables
+# ---------------------------------------------------------------------------------------------------------------
+
+func _weights(table):
+	var w = {}
+	var prev = 0.0
+	for k in table["entries"].keys():
+		w[k] = float(table["entries"][k]) - prev
+		prev = float(table["entries"][k])
+	return w
+
+func _is_rare(item):
+	return Globals.item_data.has(item) and bool(Globals.item_data[item]["file"].get("rare"))
+
+func _patch_loot(rain, rare):
+	if not loot_saved.empty():
+		return
+	var tables = Globals.loot_tables
+	var rain_w = {}
+	if rain and tables.has("rain"):
+		rain_w = _weights(tables["rain"])
+		for k in rain_w.keys():
+			if _is_rare(k): rain_w[k] *= rare
+	for name in FISH_TABLES:
+		if not tables.has(name):
+			continue
+		loot_saved[name] = tables[name].duplicate(true)
+		var w = _weights(tables[name])
+		for k in w.keys():
+			if _is_rare(k): w[k] *= rare
+		if rain and RAIN_INTO.has(name) and not rain_w.empty():
+			var total = 0.0
+			for v in w.values(): total += v
+			var rt = 0.0
+			for v in rain_w.values(): rt += v
+			if total > 0.0 and rt > 0.0:
+				var s = total * RAIN_SHARE / (1.0 - RAIN_SHARE) / rt
+				for k in rain_w.keys():
+					w[k] = w.get(k, 0.0) + rain_w[k] * s
+		var entries = {}
+		var sum = 0.0
+		for k in w.keys():
+			sum += w[k]
+			entries[k] = sum
+		tables[name] = {"entries": entries, "total": sum}
+
+func _restore_loot():
+	for name in loot_saved.keys():
+		Globals.loot_tables[name] = loot_saved[name]
+	loot_saved = {}
+
+# ---------------------------------------------------------------------------------------------------------------
+# Ice Rod: platforms at the top of a jump
+# ---------------------------------------------------------------------------------------------------------------
+
+func _platform_check(p, on):
+	var y = p.global_transform.origin.y
+	var vy = p.gravity_vec.y
+	if p.is_on_floor():
+		platform_done = false
+		rise_from = y
+		was_rising = false
+		return
+	if vy > 0.3:
+		was_rising = true          # stays set until the top of the jump
+	elif on and was_rising and vy <= 0.0 and not platform_done and y - rise_from >= PLATFORM_MIN_RISE:
+		platform_done = true
+		var at = p.global_transform.origin - Vector3(0, FEET, 0)
+		var c = main._my_color("ice_rod")
+		spawn_platform(_my_id(), at, c)
+		_send(p, "_mr_ice", [at, c.to_html(false)])
+	if vy <= 0.0:
+		was_rising = false
+
+func spawn_platform(owner, feet, color):
+	var body = StaticBody.new()
+	body.collision_layer = FLOOR_LAYER
+	body.collision_mask = 0
+	var shape = CollisionShape.new()
+	var box = BoxShape.new()
+	box.extents = PLATFORM_SIZE * 0.5
+	shape.shape = box
+	body.add_child(shape)
+	var mesh = MeshInstance.new()
+	var cube = CubeMesh.new()
+	cube.size = PLATFORM_SIZE
+	mesh.mesh = cube
+	var mat = SpatialMaterial.new()
+	mat.flags_transparent = true
+	mat.albedo_color = Color(lerp(color.r, 1.0, 0.35), lerp(color.g, 1.0, 0.35), lerp(color.b, 1.0, 0.35), 0.6)
+	mat.metallic = 0.1
+	mat.roughness = 0.08
+	mat.rim_enabled = true
+	mat.rim = 0.8
+	mat.emission_enabled = true
+	mat.emission = color * 0.25
+	mesh.material_override = mat
+	mesh.cast_shadow = GeometryInstance.SHADOW_CASTING_SETTING_OFF
+	body.add_child(mesh)
+	body.set_meta("age", 0.0)
+	body.set_meta("mat", mat)
+	_world_root().add_child(body)
+	body.global_transform.origin = feet - Vector3(0, PLATFORM_SIZE.y * 0.5 + 0.01, 0)
+	var list = platforms.get(owner, [])
+	list.append(body)
+	while list.size() > MAX_PLATFORMS:
+		var old = list.pop_front()
+		if is_instance_valid(old): old.queue_free()
+	platforms[owner] = list
+	return body
+
+func _tick_platforms(delta):
+	for owner in platforms.keys():
+		var keep = []
+		for b in platforms[owner]:
+			if not is_instance_valid(b):
+				continue
+			var age = b.get_meta("age") + delta
+			b.set_meta("age", age)
+			if age >= PLATFORM_LIFE:
+				b.queue_free()
+				continue
+			var left = PLATFORM_LIFE - age
+			if left < PLATFORM_FADE:
+				var k = left / PLATFORM_FADE
+				var mat = b.get_meta("mat")
+				mat.albedo_color.a = 0.6 * k
+				b.scale = Vector3(0.4 + 0.6 * k, 1.0, 0.4 + 0.6 * k)
+			keep.append(b)
+		platforms[owner] = keep
+
+func _world_root():
+	var p = me if me != null and is_instance_valid(me) else null
+	if p != null and p.get_parent() != null:
+		return p.get_parent()
+	return get_tree().current_scene if get_tree().current_scene != null else get_tree().root
+
+# ---------------------------------------------------------------------------------------------------------------
+# Caster's Rod: hover over water, blink, portals
+# ---------------------------------------------------------------------------------------------------------------
+
+func _hover(p, on):
+	var wd = p.get_node_or_null("water_detect")
+	if not on:
+		if water_detect_off and wd != null:
+			wd.set_deferred("monitoring", true)     # not allowed to change during the physics step itself
+		water_detect_off = false
+		_park_hover()
+		return
+	if wd != null and wd.monitoring and not water_detect_off:
+		wd.set_deferred("monitoring", false)
+		water_detect_off = true
+	if hover_body == null or not is_instance_valid(hover_body):
+		hover_body = StaticBody.new()
+		hover_body.name = "MagicRodsHover"
+		hover_body.collision_layer = FLOOR_LAYER
+		hover_body.collision_mask = 0
+		var cs = CollisionShape.new()
+		var box = BoxShape.new()
+		box.extents = Vector3(1.2, 0.05, 1.2)
+		cs.shape = box
+		hover_body.add_child(cs)
+		_world_root().add_child(hover_body)
+	var water_y = _water_below(p)
+	if water_y == null:
+		_park_hover()
+		return
+	var o = p.global_transform.origin
+	hover_body.global_transform.origin = Vector3(o.x, water_y + HOVER - 0.05, o.z)
+
+func _park_hover():
+	if hover_body != null and is_instance_valid(hover_body):
+		hover_body.global_transform.origin = Vector3(0, -10000, 0)
+
+# The height of the water right under the player, or null when there is ground (or nothing) first.
+func _water_below(p):
+	var space = p.get_world().direct_space_state
+	var from = p.global_transform.origin
+	var to = from - Vector3(0, FEET + 3.0, 0)
+	var skip = [p]
+	if hover_body != null: skip.append(hover_body)
+	for owner in platforms.keys():
+		for b in platforms[owner]:
+			if is_instance_valid(b): skip.append(b)
+	for _i in 8:
+		var hit = space.intersect_ray(from, to, skip, 0x7FFFFFFF, true, true)
+		if hit.empty():
+			return null
+		var c = hit["collider"]
+		if c is Area:
+			if c.is_in_group("water"):
+				return hit["position"].y
+			skip.append(c)
+			continue
+		return null
+	return null
+
+# The game starts a belly slide when you jump in the air. With the Caster's Rod we take it back and blink forward instead.
+func _blink(p, on):
+	var diving = bool(p.diving)
+	if on and diving and not was_diving and not p.is_on_floor():
+		p.diving = false
+		p.dive_vec = Vector3.ZERO
+		p.gravity_vec = Vector3.ZERO
+		var dir = -p.transform.basis.z
+		dir.y = 0
+		dir = dir.normalized()
+		var from = p.global_transform.origin
+		var dist = BLINK_DISTANCE
+		var space = p.get_world().direct_space_state
+		var skip = [p]
+		if hover_body != null: skip.append(hover_body)
+		var hit = space.intersect_ray(from, from + dir * dist, skip, BLOCK_MASK)
+		if not hit.empty():
+			dist = max(0.0, from.distance_to(hit["position"]) - 0.5)
+		var to = from + dir * dist
+		p.global_transform.origin = to
+		var c = main._my_color("casters_rod")
+		blink_fx(from, to, c)
+		_send(p, "_mr_blink", [from, to, c.to_html(false)])
+	was_diving = bool(p.diving)
+
+func blink_fx(from, to, color):
+	for at in [from, to]:
+		var burst = CPUParticles.new()
+		burst.one_shot = true
+		burst.explosiveness = 0.9
+		burst.amount = 40
+		burst.lifetime = 0.7
+		burst.emission_shape = CPUParticles.EMISSION_SHAPE_SPHERE
+		burst.emission_sphere_radius = 0.5
+		burst.direction = Vector3.UP
+		burst.spread = 180
+		burst.initial_velocity = 2.5
+		burst.gravity = Vector3.ZERO
+		burst.damping = 3.0
+		burst.scale_amount = 0.08
+		var m = QuadMesh.new()
+		m.size = Vector2(1, 1)
+		var mat = SpatialMaterial.new()
+		mat.flags_unshaded = true
+		mat.flags_transparent = true
+		mat.params_billboard_mode = SpatialMaterial.BILLBOARD_PARTICLES
+		mat.vertex_color_use_as_albedo = true
+		mat.albedo_color = Color(color.r, color.g, color.b, 0.9)
+		m.material = mat
+		burst.mesh = m
+		_world_root().add_child(burst)
+		burst.global_transform.origin = at
+		burst.emitting = true
+		get_tree().create_timer(1.5).connect("timeout", burst, "queue_free")
+
+# --- portals ---
+
+func _process(_delta):
+	var p = _local_player()
+	var can_aim = p != null and held_rod(p) == "casters_rod" and not bool(p.busy)
+	if can_aim and Input.is_action_pressed("secondary_action"):
+		aiming = true
+		var hit = aim_target(p)
+		reticle.visible = true
+		reticle.color = _next_portal_color()
+		reticle.has_target = not hit.empty()
+		reticle.update()
+		if not hit.empty():
+			preview.visible = true
+			_orient(preview, _portal_spot(p, hit))
+			preview.material_override.set_shader_param("tint", reticle.color)
+		else:
+			preview.visible = false
+	elif aiming:
+		aiming = false
+		reticle.visible = false
+		preview.visible = false
+		if can_aim:
+			var hit = aim_target(p)
+			if not hit.empty():
+				place_portal(p, hit)
+
+func _next_portal_color():
+	var c = main._my_color("casters_rod")
+	return c if next_slot == 0 else _inverse(c)
+
+func _inverse(c):
+	return Color(1.0 - c.r, 1.0 - c.g, 1.0 - c.b)
+
+# Where the middle of the screen points (the reticle), up to PORTAL_RANGE away: {"position", "normal"} or empty.
+func aim_target(p):
+	var cam = get_viewport().get_camera()
+	if cam == null:
+		return {}
+	var from = cam.global_transform.origin
+	var to = from - cam.global_transform.basis.z * PORTAL_RANGE
+	var skip = [p]
+	if hover_body != null: skip.append(hover_body)
+	var hit = p.get_world().direct_space_state.intersect_ray(from, to, skip, AIM_MASK)
+	if hit.empty():
+		return {}
+	return {"position": hit["position"], "normal": hit["normal"]}
+
+# A portal on a wall sits with its bottom near the ground (so you can walk into it); on a floor it lies flat.
+func _portal_spot(p, hit):
+	var pos = hit["position"]
+	var n = hit["normal"].normalized()
+	if abs(n.y) < 0.6:
+		var down = p.get_world().direct_space_state.intersect_ray(pos + n * 0.4, pos + n * 0.4 - Vector3(0, 4.0, 0), [p], BLOCK_MASK)
+		if not down.empty():
+			pos.y = down["position"].y + PORTAL_SIZE.y * 0.5 + 0.05
+	return {"position": pos + n * 0.03, "normal": n}
+
+func place_portal(p, hit):
+	var spot = _portal_spot(p, hit)
+	var c = main._my_color("casters_rod")
+	if next_slot == 1:
+		c = _inverse(c)
+	set_portal(_my_id(), next_slot, spot["position"], spot["normal"], c)
+	_send(p, "_mr_portal", [next_slot, spot["position"], spot["normal"], c.to_html(false)])
+	next_slot = 1 - next_slot
+
+func set_portal(owner, slot, pos, normal, color):
+	var pair = portals.get(owner, [null, null])
+	var old = pair[slot]
+	if old != null and is_instance_valid(old):
+		old.queue_free()
+	var n = _make_portal(color)
+	_world_root().add_child(n)
+	_orient(n, {"position": pos, "normal": normal})
+	n.set_meta("normal", normal.normalized())
+	pair[slot] = n
+	portals[owner] = pair
+	return n
+
+func _shader():
+	if portal_shader == null:
+		portal_shader = Shader.new()
+		portal_shader.code = """
+shader_type spatial;
+render_mode unshaded, cull_disabled, depth_draw_never, shadows_disabled;
+uniform vec4 tint : hint_color = vec4(0.3, 0.6, 1.0, 1.0);
+void fragment() {
+	vec2 q = UV * 2.0 - 1.0;
+	float r = length(q);
+	float a = atan(q.y, q.x);
+	float ring = smoothstep(1.0, 0.88, r) * smoothstep(0.62, 0.86, r);
+	float swirl = 0.5 + 0.5 * sin(a * 6.0 - TIME * 3.0 + r * 10.0);
+	float inner = smoothstep(0.9, 0.0, r) * (0.35 + 0.25 * sin(a * 3.0 + TIME * 2.0 - r * 9.0));
+	vec3 hot = mix(tint.rgb, vec3(1.0), 0.35 * ring * swirl);
+	ALBEDO = hot * (ring * (1.1 + 0.8 * swirl) + inner);
+	ALPHA = clamp(ring * (0.75 + 0.25 * swirl) + inner * 0.85, 0.0, 1.0);
+}
+"""
+	return portal_shader
+
+func _make_portal(color):
+	var root = Spatial.new()
+	root.name = "MagicRodsPortal"
+	var mesh = MeshInstance.new()
+	mesh.name = "Disc"
+	var q = QuadMesh.new()
+	q.size = PORTAL_SIZE
+	mesh.mesh = q
+	var mat = ShaderMaterial.new()
+	mat.shader = _shader()
+	mat.set_shader_param("tint", color)
+	mesh.material_override = mat
+	mesh.cast_shadow = GeometryInstance.SHADOW_CASTING_SETTING_OFF
+	root.add_child(mesh)
+	var light = OmniLight.new()
+	light.light_color = color
+	light.light_energy = 0.8
+	light.omni_range = 3.5
+	light.translation = Vector3(0, 0, 0.4)
+	root.add_child(light)
+	root.set_meta("color", color)
+	return root
+
+func _build_reticle():
+	var layer = CanvasLayer.new()
+	layer.layer = 60
+	add_child(layer)
+	reticle = Reticle.new()
+	reticle.visible = false
+	layer.add_child(reticle)
+	preview = MeshInstance.new()
+	var q = QuadMesh.new()
+	q.size = PORTAL_SIZE * 0.5
+	preview.mesh = q
+	var mat = ShaderMaterial.new()
+	mat.shader = _shader()
+	preview.material_override = mat
+	preview.visible = false
+	add_child(preview)
+
+class Reticle extends Control:
+	var color = Color(0.3, 0.6, 1.0)
+	var has_target = false
+	func _ready():
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		set_anchors_preset(Control.PRESET_WIDE)
+	func _draw():
+		var c = rect_size * 0.5
+		var col = color if has_target else Color(color.r, color.g, color.b, 0.35)
+		draw_arc(c, 14.0, 0.0, TAU, 40, Color(0, 0, 0, 0.5), 4.0, true)
+		draw_arc(c, 14.0, 0.0, TAU, 40, col, 2.0, true)
+		for i in 4:
+			var d = Vector2(cos(i * PI * 0.5), sin(i * PI * 0.5))
+			draw_line(c + d * 18.0, c + d * 26.0, col, 2.0, true)
+		draw_circle(c, 2.0, col)
+
+# Turn a portal (or the preview) to face out of the surface. On a floor the top of the oval points the way you face.
+func _orient(n, spot):
+	var normal = spot["normal"].normalized()
+	var up = Vector3.UP
+	if abs(normal.y) > 0.6:
+		var cam = get_viewport().get_camera()
+		up = -cam.global_transform.basis.z if cam != null else Vector3.FORWARD
+		up.y = 0
+		if up.length() < 0.01: up = Vector3.FORWARD
+		up = up.normalized()
+	var x = up.cross(normal).normalized()
+	var y = normal.cross(x).normalized()
+	n.global_transform = Transform(Basis(x, y, normal), spot["position"])
+
+# Walk into a portal, come out of its partner (any player's pair).
+func _portal_touch(p, delta):
+	if portal_cool > 0.0:
+		portal_cool -= delta
+	var body = p.global_transform.origin - Vector3(0, 0.45, 0)
+	if exit_lock != null and (not is_instance_valid(exit_lock) or not _inside(exit_lock, body)):
+		exit_lock = null
+	if portal_cool > 0.0:
+		return
+	for pair in portals.values():
+		if pair[0] == null or pair[1] == null or not is_instance_valid(pair[0]) or not is_instance_valid(pair[1]):
+			continue
+		for i in 2:
+			var a = pair[i]
+			if a == exit_lock or not _inside(a, body):
+				continue
+			var b = pair[1 - i]
+			var bn = b.get_meta("normal")
+			var out = b.global_transform.origin + bn * 0.9
+			if abs(bn.y) > 0.6:
+				out = b.global_transform.origin + bn * (FEET + 0.25)
+			else:
+				out.y = b.global_transform.origin.y - PORTAL_SIZE.y * 0.5 + FEET + 0.1
+			p.global_transform.origin = out
+			p.gravity_vec = bn * 3.0 if bn.y > -0.6 else Vector3.ZERO
+			p.dive_vec = Vector3.ZERO
+			exit_lock = b
+			portal_cool = 0.4
+			return
+
+func _inside(portal, body):
+	var n = portal.get_meta("normal")
+	var d = body - portal.global_transform.origin
+	var along = d.dot(n)
+	var side = (d - n * along).length()
+	return along > -0.6 and along < 1.0 and side < PORTAL_REACH
+
+func _resend_portals(p):
+	var pair = portals.get(_my_id(), [null, null])
+	for slot in 2:
+		var n = pair[slot]
+		if n != null and is_instance_valid(n):
+			_send(p, "_mr_portal", [slot, n.global_transform.origin, n.get_meta("normal"), n.get_meta("color").to_html(false)])
+
+# Portals and platforms of players who left go with them.
+func _tidy_owners():
+	var here = {_my_id(): true}
+	for pl in get_tree().get_nodes_in_group("player"):
+		if is_instance_valid(pl):
+			here[pl.get("owner_id")] = true
+	for owner in portals.keys():
+		if not here.has(owner):
+			for n in portals[owner]:
+				if n != null and is_instance_valid(n): n.queue_free()
+			portals.erase(owner)
+
+# ---------------------------------------------------------------------------------------------------------------
+# Network
+# ---------------------------------------------------------------------------------------------------------------
+
+func _send(p, action, params):
+	if Network.PLAYING_OFFLINE or Network.STEAM_LOBBY_ID <= 0:
+		return
+	Network._send_actor_action(p.actor_id, action, params, true)
+
+func _read_messages():
+	var queue = Network.get("ACTOR_ACTIONS")
+	if typeof(queue) != TYPE_DICTIONARY or queue.empty():
+		return
+	var players = {}
+	for pl in get_tree().get_nodes_in_group("player"):
+		if is_instance_valid(pl):
+			players[pl.get("actor_id")] = pl
+	for actor_id in queue.keys():
+		var list = queue[actor_id]
+		var rest = []
+		var found = false
+		for action in list:
+			if typeof(action) != TYPE_ARRAY or action.size() < 3 or typeof(action[0]) != TYPE_STRING or not action[0].begins_with("_mr_"):
+				rest.append(action)
+				continue
+			found = true
+			var pl = players.get(actor_id)
+			if pl == null or pl.get("owner_id") != action[2] or action[2] == _my_id():
+				continue
+			if typeof(action[1]) == TYPE_ARRAY and _allow(action[2]):
+				handle(action[2], action[0], action[1])
+		if found:
+			queue[actor_id] = rest
+
+func _allow(sender):
+	var now = OS.get_ticks_msec()
+	var times = message_log.get(sender, [])
+	var keep = []
+	for t in times:
+		if now - t < 10000: keep.append(t)
+	if keep.size() >= MAX_MESSAGES:
+		message_log[sender] = keep
+		return false
+	keep.append(now)
+	message_log[sender] = keep
+	return true
+
+func _vec_ok(v):
+	return typeof(v) == TYPE_VECTOR3 and not is_nan(v.x + v.y + v.z) and not is_inf(v.x + v.y + v.z) and v.length() < 5000.0
+
+func _color_of(s):
+	if typeof(s) == TYPE_STRING and s.length() == 6 and s.is_valid_hex_number():
+		return Color(s)
+	return Color(0.4, 0.7, 1.0)
+
+# A message from another player (sender = their Steam id). Bad values are ignored.
+func handle(sender, action, params):
+	match action:
+		"_mr_ice":
+			if params.size() >= 2 and _vec_ok(params[0]):
+				spawn_platform(sender, params[0], _color_of(params[1]))
+		"_mr_portal":
+			if params.size() >= 4 and typeof(params[0]) == TYPE_INT and (params[0] == 0 or params[0] == 1) and _vec_ok(params[1]) and _vec_ok(params[2]) and params[2].length() > 0.1:
+				set_portal(sender, params[0], params[1], params[2], _color_of(params[3]))
+		"_mr_blink":
+			if params.size() >= 3 and _vec_ok(params[0]) and _vec_ok(params[1]) and params[0].distance_to(params[1]) < 40.0:
+				blink_fx(params[0], params[1], _color_of(params[2]))

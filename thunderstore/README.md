@@ -6,7 +6,14 @@ Magic fishing rods for WEBFISHING.
 * **Caster's Rod:** a jet-black rod covered in glowing runes that write themselves across it. Three small magic circles (with "Ethers Wolf Park" written in an Ancient Hylian style script, and a wolf, a raccoon and a panda face) turn slowly around it, each one the opposite way to the one before. Its fishing line is a line of glowing symbols too.
 * **Ice Rod:** a see-through, ice-blue rod with frosty glints. Little clouds of icy fog pour off it and sink toward the ground, the line and reel are icy too, and casting blows out a big puff of fog.
 
-* A new button opens the **Magic Rods** menu, where you can get the rods for free.
+* A new button opens the **Magic Rods** menu, where each rod costs $1,000,000.
+
+**Powers while you hold a rod:**
+* **Lightning Rod:** 3x reel speed and catch rate, 25% more experience, 10x running speed and jump height.
+* **Ice Rod:** rain fish without rain, 3x rare fish, 25% more experience, 2x jump height, an ice platform at the top of every jump (melts after 30 seconds).
+* **Caster's Rod:** 2x reel speed and catch rate, +50 rod power, walk across water, jump in the air to blink forward, hold right-click to aim and let go to open a portal (two portals link up, the second in the inverse color).
+* Other players with the mod see your platforms and portals, and can use them.
+
 * Click a rod's name to pick its color, from black through the rainbow to white (the Ice Rod starts out ice blue). The rod, the line and the reel all take the color.
 * Press **RGB** under the slider and that rod's color slowly goes around the rainbow (click again, drag the slider or press Default color to stop).
 * Other players with the mod see your color. Players without it see you holding a normal rod.

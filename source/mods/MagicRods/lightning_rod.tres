@@ -7,7 +7,7 @@
 [resource]
 script = ExtResource( 2 )
 item_name = "Lightning Rod"
-item_description = "A rod and line of crackling lightning. Click its name in the Magic Rods menu to change its color."
+item_description = "A rod and line of crackling lightning. While held: 3x reel speed and catch rate, 25% more experience, 10x running speed and jump height. Click its name in the Magic Rods menu to change its color."
 catch_blurb = ""
 item_is_hidden = false
 icon = ExtResource( 1 )
