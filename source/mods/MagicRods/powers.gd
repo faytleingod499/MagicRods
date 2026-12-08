@@ -97,6 +97,8 @@ var touch_timer = 0.0
 var last_rclick = 0
 var aim_armed = false              # a double right-click happened; aiming until the button is let go
 var noise_images = {}              # water noise texture -> its Image (locked), for water_height
+var color_dirty = false            # your portals changed color since you last told the others
+var color_send = 0.0
 
 # Reads our actions out of the game's queue before the players' own code throws them away (it runs before the actors).
 class MessageReader extends Node:
@@ -186,6 +188,8 @@ func step(p, delta):
 	_shift_shape(p, hover)
 	var water = _water_below(p) if (ice or hover) else null
 	_water_guard(p, water != null)
+	if water != null:
+		_lift_out(p, water)
 	_platform_check(p, ice)
 	if ice and water != null:
 		_water_platforms(p, water)
@@ -194,6 +198,7 @@ func step(p, delta):
 		_no_belly_flop(p)
 	_blink(p, pw.get("blink", false))
 	_portal_touch(p, delta)
+	_portal_colors(p, delta)
 	standing_on = _own_platform_under(p)
 	if standing_on != null and standing_on == newest:
 		newest_touched = true
@@ -477,9 +482,24 @@ func _park_hover():
 	if hover_body != null and is_instance_valid(hover_body):
 		hover_body.global_transform.origin = Vector3(0, -10000, 0)
 
-# The height of the visible water right under the player, or null when there is ground (or nothing) first.
+# Below the visible surface (a big fall, a wave)? Put the player back on top of it.
+func _lift_out(p, water):
+	var o = p.global_transform.origin
+	var h = water_height(water[0], o.x, o.z, water[1])
+	var bottom = o.y - feet(p)
+	if bottom < h - 0.05 and bottom > h - 4.0:
+		o.y = h + 0.06 + feet(p)
+		p.global_transform.origin = o
+		p.gravity_vec.y = max(p.gravity_vec.y, 0.0)
+
+# The height of the visible water right under the player, or null when there is ground (or nothing) first. A downward ray
+# does not see an Area it starts inside, so first look whether the player (feet or middle) is already inside the water.
 func _water_below(p):
 	var space = p.get_world().direct_space_state
+	for point in [p.global_transform.origin - Vector3(0, feet(p) - 0.1, 0), p.global_transform.origin]:
+		for r in space.intersect_point(point, 16, [p], 0x7FFFFFFF & ~FLOOR_LAYER, false, true):
+			if r["collider"] is Area and r["collider"].is_in_group("water"):
+				return [r["collider"], point.y]
 	var from = p.global_transform.origin
 	var to = from - Vector3(0, feet(p) + 3.0, 0)
 	var skip = [p]
@@ -742,10 +762,40 @@ func place_portal(p, hit):
 	_send(p, "_mr_portal", [next_slot, spot["position"], spot["normal"], c.to_html(false)])
 	next_slot = 1 - next_slot
 
+# Your portals follow the rod's color as it changes (the first the color, the second its inverse); the others get it
+# about once a second.
+func _portal_colors(p, delta):
+	var pair = portals.get(_my_id(), [null, null])
+	var c = main._my_color("casters_rod")
+	for slot in 2:
+		var n = pair[slot]
+		if n == null or not is_instance_valid(n):
+			continue
+		var want = c if slot == 0 else _inverse(c)
+		var had = n.get_meta("color")
+		if abs(had.r - want.r) + abs(had.g - want.g) + abs(had.b - want.b) > 0.004:
+			_recolor(n, want)
+			color_dirty = true
+	color_send += delta
+	if color_dirty and color_send >= 1.0:
+		color_send = 0.0
+		color_dirty = false
+		_resend_portals(p)
+
+func _recolor(n, color):
+	n.get_node("Disc").material_override.set_shader_param("tint", color)
+	for c in n.get_children():
+		if c is OmniLight:
+			c.light_color = color
+	n.set_meta("color", color)
+
 func set_portal(owner, slot, pos, normal, color):
 	var pair = portals.get(owner, [null, null])
 	var old = pair[slot]
 	if old != null and is_instance_valid(old):
+		if old.global_transform.origin.distance_to(pos) < 0.01 and old.get_meta("normal").distance_to(normal.normalized()) < 0.01:
+			_recolor(old, color)       # same place: only the color changed (or a periodic re-send)
+			return old
 		old.queue_free()
 	var n = _make_portal(color)
 	_world_root().add_child(n)

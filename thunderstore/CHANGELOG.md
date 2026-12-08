@@ -3,6 +3,8 @@
 ## 2.8.2
 - Ice platforms on water and the Caster's Rod float now sit on top of the water you see. The water's waves lift its surface above where the game keeps it (up to about a meter on lakes), so 2.8.1 still put them under the water. Ice platforms on water now also ride up and down with the waves.
 - No more belly flop after a high fall while you hold any of the magic rods (you used to stay on your belly until you jumped again).
+- If you end up under the water's surface while holding the Caster's or Ice Rod (a big fall), you are lifted back on top.
+- Caster's Rod portals change color together with the rod (also while RGB is on); the second stays the inverse. Other players see the new color about once a second.
 
 ## 2.8.1
 - Lightning Rod: jump height boost is now 4x (was 10x).
