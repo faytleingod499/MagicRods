@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.8.2
+- Ice platforms on water and the Caster's Rod float now sit on top of the water you see. The water's waves lift its surface above where the game keeps it (up to about a meter on lakes), so 2.8.1 still put them under the water. Ice platforms on water now also ride up and down with the waves.
+- No more belly flop after a high fall while you hold any of the magic rods (you used to stay on your belly until you jumped again).
+
 ## 2.8.1
 - Lightning Rod: jump height boost is now 4x (was 10x).
 - Ice Rod: stepping onto water makes ice platforms under you, so you can walk across it. Platforms now last 15 seconds, and only start melting once you leave them: the one you stand on and your newest one wait, and landing on a platform starts its time over. Putting the rod away starts them all melting.

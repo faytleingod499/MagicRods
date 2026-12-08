@@ -19,12 +19,15 @@ extends Node
 #  - Rod power: the game sets rod_damage from your upgrade level when you cast; we add 50 on top before the fish fight.
 #  - Rain and rare fish: the Ice Rod swaps in modified loot tables (rain fish mixed into the lake and ocean tables at the
 #    game's own rain share, rare fish weighted 3x) and puts the originals back when you put the rod away.
+#  - No belly flop: with any of our rods held, the game's belly flop after a high fall is cancelled on landing.
 #  - Movement: this node runs right after the player's own movement every physics frame (process_priority 50).
 #  - Hover: the player's collision capsule is moved down HOVER_HEIGHT while the Caster's Rod is held, so the body floats
 #    above whatever you stand on (other players see it too, they get your position).
-#  - Water: the game's drowning box (an Area in group "water") is not level with the water you see (its top is about
-#    0.85 m below the surface on the small ocean pieces and 1 m above it on lakes). Floors over water go at the visible
-#    surface (the water scene's "main" mesh), and the drowning check is switched off while we hold you up over water.
+#  - Water: the game's drowning box (an Area in group "water") is not level with the water you see, and the water you see
+#    is not the mesh either: its shader lifts every vertex (lakes: a noise texture x wave_amp, 0.35-1.0 m; ocean: Gerstner
+#    waves, about +-0.3 m) and the waves move. water_height() works out the same height the shader draws, so floors over
+#    water sit on the visible surface (the hover floor follows the waves every frame; ice platforms on water bob with them).
+#    The drowning check is switched off while we hold you up over water.
 #  - Ice platforms and the hover floor are StaticBodies on collision layer 2: the player collides with it, but the game's
 #    raycasts (casting, the "safe ground" check that sets where you respawn) do not see it.
 #  - Other players: ice platforms, portals and blinks are sent as actor actions on your own player with names the game
@@ -93,6 +96,7 @@ var standing_on = null             # your own platform under your feet right now
 var touch_timer = 0.0
 var last_rclick = 0
 var aim_armed = false              # a double right-click happened; aiming until the button is let go
+var noise_images = {}              # water noise texture -> its Image (locked), for water_height
 
 # Reads our actions out of the game's queue before the players' own code throws them away (it runs before the actors).
 class MessageReader extends Node:
@@ -127,6 +131,7 @@ func _exit_tree():
 	if hover_body != null and is_instance_valid(hover_body): hover_body.queue_free()
 	if preview != null and is_instance_valid(preview): preview.queue_free()
 	portal_shader = null
+	noise_images = {}
 
 func _my_id():
 	var id = Network.get("STEAM_ID")
@@ -185,6 +190,8 @@ func step(p, delta):
 	if ice and water != null:
 		_water_platforms(p, water)
 	_hover_floor(p, hover, water)
+	if not pw.empty():
+		_no_belly_flop(p)
 	_blink(p, pw.get("blink", false))
 	_portal_touch(p, delta)
 	standing_on = _own_platform_under(p)
@@ -311,19 +318,21 @@ func _own_platform(p, at, size):
 	return b
 
 # Walking onto water with the Ice Rod: a platform at the surface under you, and one just ahead when you near its edge.
-func _water_platforms(p, surface):
+func _water_platforms(p, water):
 	var o = p.global_transform.origin
-	if o.y - feet(p) - surface > WATER_REACH:
+	if o.y - feet(p) - water_height(water[0], o.x, o.z, water[1]) > WATER_REACH:
 		return
 	var v = Vector3(p.velocity.x, 0, p.velocity.z)
 	for at in [o, o + v * 0.25 + v.normalized() * 0.5]:
-		if not _supported(p, at, surface):
-			_own_platform(p, Vector3(at.x, surface + 0.05, at.z), WATER_PLATFORM_SIZE)
+		var h = water_height(water[0], at.x, at.z, water[1])
+		if not _supported(p, at, h):
+			var b = _own_platform(p, Vector3(at.x, h + 0.05, at.z), WATER_PLATFORM_SIZE)
+			b.set_meta("water", water)
 
 # Is there one of our floors (platform or hover floor) under this spot?
 func _supported(p, at, surface):
 	var from = Vector3(at.x, max(p.global_transform.origin.y, surface + 0.5), at.z)
-	var hit = p.get_world().direct_space_state.intersect_ray(from, Vector3(at.x, surface - 0.5, at.z), [p], FLOOR_LAYER)
+	var hit = p.get_world().direct_space_state.intersect_ray(from, Vector3(at.x, surface - 1.0, at.z), [p], FLOOR_LAYER)
 	return not hit.empty()
 
 # Your own platform right under your feet (you are standing on it), or null.
@@ -371,6 +380,7 @@ func spawn_platform(owner, feet, color, size = PLATFORM_SIZE, id = 0):
 	body.set_meta("age", 0.0)
 	body.set_meta("mat", mat)
 	body.set_meta("id", id)
+	body.set_meta("thick", size.y)
 	_world_root().add_child(body)
 	body.global_transform.origin = feet - Vector3(0, size.y * 0.5 + 0.01, 0)
 	var list = platforms.get(owner, [])
@@ -395,6 +405,13 @@ func _tick_platforms(delta, ice = false):
 			if age >= PLATFORM_LIFE:
 				b.queue_free()
 				continue
+			if b.has_meta("water"):
+				var w = b.get_meta("water")
+				if w[0] != null and is_instance_valid(w[0]):
+					var o = b.global_transform.origin
+					var want = water_height(w[0], o.x, o.z, w[1]) + 0.05 - b.get_meta("thick") * 0.5 - 0.01
+					o.y = move_toward(o.y, want, 0.6 * max(delta, 0.0001))      # rides the waves slowly
+					b.global_transform.origin = o
 			var left = PLATFORM_LIFE - age
 			var k = clamp(left / PLATFORM_FADE, 0.0, 1.0)
 			b.get_meta("mat").albedo_color.a = 0.6 * k
@@ -438,8 +455,8 @@ func _water_guard(p, off):
 		water_detect_off = false
 
 # Over water with the Caster's Rod: an invisible floor at the visible surface (the lowered capsule keeps you above it).
-func _hover_floor(p, on, surface):
-	if not on or surface == null:
+func _hover_floor(p, on, water):
+	if not on or water == null:
 		_park_hover()
 		return
 	if hover_body == null or not is_instance_valid(hover_body):
@@ -454,7 +471,7 @@ func _hover_floor(p, on, surface):
 		hover_body.add_child(cs)
 		_world_root().add_child(hover_body)
 	var o = p.global_transform.origin
-	hover_body.global_transform.origin = Vector3(o.x, surface + 0.02 - 0.05, o.z)
+	hover_body.global_transform.origin = Vector3(o.x, water_height(water[0], o.x, o.z, water[1]) + 0.02 - 0.05, o.z)
 
 func _park_hover():
 	if hover_body != null and is_instance_valid(hover_body):
@@ -477,20 +494,103 @@ func _water_below(p):
 		var c = hit["collider"]
 		if c is Area:
 			if c.is_in_group("water"):
-				return _surface_of(c, hit["position"].y)
+				return [c, hit["position"].y]
 			skip.append(c)
 			continue
 		return null
 	return null
 
-# The water scenes keep the visible surface in a child mesh called "main"; without one, the top of the drowning box.
-func _surface_of(area, fallback):
-	var par = area.get_parent()
-	if par != null:
-		var m = par.get_node_or_null("main")
-		if m is Spatial:
-			return m.global_transform.origin.y
-	return fallback
+# The water (its drowning Area and the top of that Area) near a spot, or null. For other players' water platforms.
+func _water_at(pos):
+	var space = get_tree().root.get_world().direct_space_state if me == null or not is_instance_valid(me) else me.get_world().direct_space_state
+	var from = pos + Vector3(0, 3.0, 0)
+	var to = pos - Vector3(0, 3.0, 0)
+	var skip = []
+	for _i in 8:
+		var hit = space.intersect_ray(from, to, skip, 0x7FFFFFFF & ~FLOOR_LAYER, false, true)
+		if hit.empty():
+			return null
+		if hit["collider"].is_in_group("water"):
+			return [hit["collider"], hit["position"].y]
+		skip.append(hit["collider"])
+	return null
+
+# The height of the water you see at (x, z): the water scene's "main" mesh plus what its shader adds. Lakes (water.tres):
+# VERTEX.y += texture(wave_noise, UV + TIME * wave_speed).r * wave_amp. Ocean (extreme_water.tres): five Gerstner waves
+# (the extra noise term there is about 1 cm and is left out). Water effects off in the options (plain material): the mesh.
+# Without a "main" mesh: the top of the drowning box.
+func water_height(area, x, z, fallback):
+	var par = area.get_parent() if area != null and is_instance_valid(area) else null
+	var m = par.get_node_or_null("main") if par != null else null
+	if not (m is MeshInstance):
+		return fallback
+	var base = m.global_transform.origin.y
+	var mat = m.material_override
+	if mat == null:
+		mat = m.get_surface_material(0)
+	if mat == null and m.mesh != null:
+		mat = m.mesh.surface_get_material(0)
+	if not (mat is ShaderMaterial):
+		return base
+	var t = fmod(OS.get_ticks_msec() / 1000.0, 3600.0)      # the shaders' TIME (rolls over every hour)
+	var amp = mat.get_shader_param("wave_amp")
+	if amp != null:
+		var tex = mat.get_shader_param("wave_noise")
+		var spd = mat.get_shader_param("wave_speed")
+		if tex == null or spd == null or m.mesh == null or m.mesh.get("size") == null:
+			return base
+		var size = m.mesh.get("size")
+		var local = m.global_transform.affine_inverse().xform(Vector3(x, base, z))
+		var uv = Vector2(local.x / size.x + 0.5, local.z / size.y + 0.5) + Vector2(t, t) * spd    # PlaneMesh UVs
+		return base + _sample(tex, uv) * amp * m.global_transform.basis.y.length()
+	var oi = mat.get_shader_param("ocean_intensity")
+	if oi != null:
+		var wt = mat.get_shader_param("wave_time")
+		if wt == null: wt = 1.0
+		var y = 0.0
+		for key in ["gersner_wave_a", "gersner_wave_b", "gersner_wave_c", "gersner_wave_d", "gersner_wave_e"]:
+			var w = mat.get_shader_param(key)
+			if not (w is Plane) or w.d == 0.0:
+				continue
+			var k = 2.0 * PI / w.d
+			var c = sqrt(9.8 / k)
+			var d = Vector2(w.x, w.y).normalized()
+			var f = k * (d.dot(Vector2(x, z)) - c * (t * wt))
+			y += (w.z * oi / k) * sin(f)
+		return base + y
+	return base
+
+# Bilinear, repeating lookup of a texture's red channel (what the shader's texture() gives in the vertex stage).
+func _sample(tex, uv):
+	var img = noise_images.get(tex)
+	if img == null:
+		img = tex.get_data()
+		if img == null:
+			return 0.5
+		img.lock()
+		noise_images[tex] = img
+	var w = img.get_width()
+	var h = img.get_height()
+	var fx = fposmod(uv.x, 1.0) * w - 0.5
+	var fy = fposmod(uv.y, 1.0) * h - 0.5
+	var x0 = int(floor(fx))
+	var y0 = int(floor(fy))
+	var ax = fx - x0
+	var ay = fy - y0
+	var c00 = img.get_pixel(posmod(x0, w), posmod(y0, h)).r
+	var c10 = img.get_pixel(posmod(x0 + 1, w), posmod(y0, h)).r
+	var c01 = img.get_pixel(posmod(x0, w), posmod(y0 + 1, h)).r
+	var c11 = img.get_pixel(posmod(x0 + 1, w), posmod(y0 + 1, h)).r
+	return lerp(lerp(c00, c10, ax), lerp(c01, c11, ax), ay)
+
+# Landing from a high fall makes the game drop you on your belly (diving), and you only get up by jumping again. With the
+# boosted jumps that happens every time, so with a MagicRods rod held the flop is taken back the moment you land. A belly
+# slide you start yourself in the air is not touched (diving was already on before you landed).
+func _no_belly_flop(p):
+	if p.diving and not was_diving and p.is_on_floor():
+		p.diving = false
+		p.dive_vec = Vector3.ZERO
+		was_diving = false
 
 # The game starts a belly slide when you jump in the air. With the Caster's Rod we take it back and blink forward instead.
 func _blink(p, on):
@@ -865,7 +965,10 @@ func handle(sender, action, params):
 				if params.size() >= 3 and (typeof(params[2]) == TYPE_REAL or typeof(params[2]) == TYPE_INT) and params[2] >= 0.5 and params[2] <= 4.0:
 					size = Vector3(params[2], PLATFORM_SIZE.y, params[2])
 				var id = params[3] if params.size() >= 4 and typeof(params[3]) == TYPE_INT else 0
-				spawn_platform(sender, params[0], _color_of(params[1]), size, id)
+				var b = spawn_platform(sender, params[0], _color_of(params[1]), size, id)
+				if size.x > PLATFORM_SIZE.x:
+					var w = _water_at(params[0])
+					if w != null: b.set_meta("water", w)
 		"_mr_ice_touch":
 			if params.size() >= 1 and typeof(params[0]) == TYPE_INT and params[0] != 0:
 				for b in platforms.get(sender, []):
