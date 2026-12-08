@@ -1,13 +1,15 @@
 extends Node
 
 # MagicRods powers: what each rod does for you while you hold it.
-#  Lightning Rod: 3x reel speed, 3x catch rate, +25% experience, 10x walk/run speed, 10x jump height.
-#  Ice Rod: rain fish anywhere, 3x chance of rare fish, +25% experience, 2x jump height, and an ice platform appears under
-#           you at the top of every jump (it melts after 30 seconds).
-#  Caster's Rod: 2x reel speed, 2x catch rate, +50 rod power, you hover over water (walk across it), a jump in the air
-#                blinks you forward (3x a belly slide) instead of the belly slide, and right-click places portals: hold to
-#                aim at the reticle, let go to open a portal there. The first is the rod's color, the second its inverse;
-#                walking into one brings you out of the other. A third portal moves the first one, and so on.
+#  Lightning Rod: 3x reel speed, 3x catch rate, +25% experience, 10x walk/run speed, 4x jump height.
+#  Ice Rod: rain fish anywhere, 3x chance of rare fish, +25% experience, 2x jump height, an ice platform appears under you
+#           at the top of every jump and whenever you step onto water (so you can walk across it). A platform melts 15
+#           seconds after you leave it; the one you stand on, and the newest one until you have stood on it and left, wait.
+#           Landing on a platform starts its 15 seconds over.
+#  Caster's Rod: 2x reel speed, 2x catch rate, +50 rod power, you float half a meter above the ground and the water, a jump
+#                in the air blinks you forward (3x a belly slide) instead of the belly slide, and a double right-click
+#                shows a reticle: keep holding to aim, let go to open a portal there. The first is the rod's color, the
+#                second its inverse; walking into one brings you out of the other. A third portal moves the first, and so on.
 #
 # How it hooks into the game without changing its scripts:
 #  - Speeds, jump height and the fishing multipliers are the player's own variables (walk_speed, jump_height,
@@ -18,6 +20,11 @@ extends Node
 #  - Rain and rare fish: the Ice Rod swaps in modified loot tables (rain fish mixed into the lake and ocean tables at the
 #    game's own rain share, rare fish weighted 3x) and puts the originals back when you put the rod away.
 #  - Movement: this node runs right after the player's own movement every physics frame (process_priority 50).
+#  - Hover: the player's collision capsule is moved down HOVER_HEIGHT while the Caster's Rod is held, so the body floats
+#    above whatever you stand on (other players see it too, they get your position).
+#  - Water: the game's drowning box (an Area in group "water") is not level with the water you see (its top is about
+#    0.85 m below the surface on the small ocean pieces and 1 m above it on lakes). Floors over water go at the visible
+#    surface (the water scene's "main" mesh), and the drowning check is switched off while we hold you up over water.
 #  - Ice platforms and the hover floor are StaticBodies on collision layer 2: the player collides with it, but the game's
 #    raycasts (casting, the "safe ground" check that sets where you respawn) do not see it.
 #  - Other players: ice platforms, portals and blinks are sent as actor actions on your own player with names the game
@@ -25,7 +32,7 @@ extends Node
 #    player's game that has MagicRods. Players without the mod see nothing.
 
 const POWERS = {
-	"lightning_rod": {"speed": 10.0, "jump": 10.0, "reel": 3.0, "catch": 3.0, "xp": 1.25},
+	"lightning_rod": {"speed": 10.0, "jump": 4.0, "reel": 3.0, "catch": 3.0, "xp": 1.25},
 	"ice_rod": {"jump": 2.0, "xp": 1.25, "rain": true, "rare": 3.0, "platform": true},
 	"casters_rod": {"reel": 2.0, "catch": 2.0, "power": 50, "hover": true, "blink": true, "portals": true},
 }
@@ -35,12 +42,15 @@ const RAIN_INTO = ["lake", "ocean"]
 const RAIN_SHARE = 0.08            # in the rain the game turns 8% of catches into rain fish; the Ice Rod does the same anywhere
 const FEET = 0.994                 # the player's origin is this far above its feet (capsule 0.1 radius, 1.788 height)
 const FLOOR_LAYER = 2              # collision layer the player hits but the game's raycasts don't
-const PLATFORM_LIFE = 30.0
+const PLATFORM_LIFE = 15.0
 const PLATFORM_FADE = 3.0          # the last seconds it melts away
 const PLATFORM_SIZE = Vector3(1.6, 0.14, 1.6)
+const WATER_PLATFORM_SIZE = Vector3(2.2, 0.14, 2.2)
+const WATER_REACH = 2.0           # meters above the water your feet may be for a water platform to appear
 const PLATFORM_MIN_RISE = 0.6      # meters you must have risen for a platform (no platform from tiny hops)
-const MAX_PLATFORMS = 10           # per player; the oldest melts first
-const HOVER = 0.25                 # meters above the water you float with the Caster's Rod
+const MAX_PLATFORMS = 40           # per player; the oldest melts first
+const HOVER_HEIGHT = 0.5           # meters the Caster's Rod lifts you off the ground and the water
+const TOUCH_EVERY = 2.0            # seconds between telling the others a platform of yours is still being held
 const BLINK_DISTANCE = 17.0        # 3x a belly slide from a jump (5.7 m measured with the real player in the sandbox)
 const PORTAL_RANGE = 60.0
 const PORTAL_SIZE = Vector2(1.5, 2.1)
@@ -48,7 +58,8 @@ const PORTAL_REACH = 0.9           # how close to the middle of a portal you mus
 const PORTAL_REFRESH = 10.0        # seconds between re-sending your portals (for players who join later)
 const AIM_MASK = 0x7FFFFFFF & ~FLOOR_LAYER & ~8     # everything but our floors and players (layer 8)
 const BLOCK_MASK = 1 | 268435456                     # what stops a player (the player's own mask without our layer)
-const MAX_MESSAGES = 30            # per player per 10 seconds; more is ignored
+const MAX_MESSAGES = 60            # per player per 10 seconds; more is ignored
+const DOUBLE_CLICK_MS = 350
 
 var main                           # main.gd, for colors and which rod a player holds
 var me = null                      # the player we last adjusted
@@ -73,6 +84,15 @@ var refresh = 0.0
 var tidy = 0.0
 var message_log = {}               # sender -> [times]
 var listener = null
+var shape_shifted = false          # the collision capsule is moved down (hover)
+var shape_home = Vector3.ZERO
+var next_id = 0                    # id of your next platform (other players get it, for "still held" messages)
+var newest = null                  # your newest platform
+var newest_touched = false         # you have stood on it
+var standing_on = null             # your own platform under your feet right now
+var touch_timer = 0.0
+var last_rclick = 0
+var aim_armed = false              # a double right-click happened; aiming until the button is let go
 
 # Reads our actions out of the game's queue before the players' own code throws them away (it runs before the actors).
 class MessageReader extends Node:
@@ -97,6 +117,7 @@ func _exit_tree():
 			_scale(me, prop, 1.0)
 		if water_detect_off and me.has_node("water_detect"):
 			me.get_node("water_detect").set_deferred("monitoring", true)
+		_shift_shape(me, false)
 	for list in platforms.values():
 		for n in list:
 			if is_instance_valid(n): n.queue_free()
@@ -104,6 +125,7 @@ func _exit_tree():
 		for n in pair:
 			if n != null and is_instance_valid(n): n.queue_free()
 	if hover_body != null and is_instance_valid(hover_body): hover_body.queue_free()
+	if preview != null and is_instance_valid(preview): preview.queue_free()
 	portal_shader = null
 
 func _my_id():
@@ -135,6 +157,7 @@ func step(p, delta):
 	if p != me:
 		scaled = {}
 		water_detect_off = false
+		shape_shifted = false
 		me = p
 	var pw = powers_of(held_rod(p))
 	var speed = pw.get("speed", 1.0)
@@ -153,11 +176,28 @@ func step(p, delta):
 		_patch_loot(pw.get("rain", false), pw.get("rare", 1.0))
 	else:
 		_restore_loot()
-	_platform_check(p, pw.get("platform", false))
-	_hover(p, pw.get("hover", false))
+	var ice = pw.get("platform", false)
+	var hover = pw.get("hover", false)
+	_shift_shape(p, hover)
+	var water = _water_below(p) if (ice or hover) else null
+	_water_guard(p, water != null)
+	_platform_check(p, ice)
+	if ice and water != null:
+		_water_platforms(p, water)
+	_hover_floor(p, hover, water)
 	_blink(p, pw.get("blink", false))
 	_portal_touch(p, delta)
-	_tick_platforms(delta)
+	standing_on = _own_platform_under(p)
+	if standing_on != null and standing_on == newest:
+		newest_touched = true
+	_tick_platforms(delta, ice)
+	touch_timer += delta
+	if touch_timer >= TOUCH_EVERY:
+		touch_timer = 0.0
+		if ice:
+			for b in platforms.get(_my_id(), []):
+				if is_instance_valid(b) and _held(b, true):
+					_send(p, "_mr_ice_touch", [b.get_meta("id")])
 	refresh += delta
 	if refresh >= PORTAL_REFRESH:
 		refresh = 0.0
@@ -253,25 +293,68 @@ func _platform_check(p, on):
 		was_rising = true          # stays set until the top of the jump
 	elif on and was_rising and vy <= 0.0 and not platform_done and y - rise_from >= PLATFORM_MIN_RISE:
 		platform_done = true
-		var at = p.global_transform.origin - Vector3(0, FEET, 0)
-		var c = main._my_color("ice_rod")
-		spawn_platform(_my_id(), at, c)
-		_send(p, "_mr_ice", [at, c.to_html(false)])
+		_own_platform(p, p.global_transform.origin - Vector3(0, feet(p), 0), PLATFORM_SIZE)
 	if vy <= 0.0:
 		was_rising = false
 
-func spawn_platform(owner, feet, color):
+func feet(p):
+	return FEET + (HOVER_HEIGHT if shape_shifted else 0.0)
+
+# A platform of yours: made here and sent to the others.
+func _own_platform(p, at, size):
+	var c = main._my_color("ice_rod")
+	next_id += 1
+	var b = spawn_platform(_my_id(), at, c, size, next_id)
+	newest = b
+	newest_touched = false
+	_send(p, "_mr_ice", [at, c.to_html(false), size.x, next_id])
+	return b
+
+# Walking onto water with the Ice Rod: a platform at the surface under you, and one just ahead when you near its edge.
+func _water_platforms(p, surface):
+	var o = p.global_transform.origin
+	if o.y - feet(p) - surface > WATER_REACH:
+		return
+	var v = Vector3(p.velocity.x, 0, p.velocity.z)
+	for at in [o, o + v * 0.25 + v.normalized() * 0.5]:
+		if not _supported(p, at, surface):
+			_own_platform(p, Vector3(at.x, surface + 0.05, at.z), WATER_PLATFORM_SIZE)
+
+# Is there one of our floors (platform or hover floor) under this spot?
+func _supported(p, at, surface):
+	var from = Vector3(at.x, max(p.global_transform.origin.y, surface + 0.5), at.z)
+	var hit = p.get_world().direct_space_state.intersect_ray(from, Vector3(at.x, surface - 0.5, at.z), [p], FLOOR_LAYER)
+	return not hit.empty()
+
+# Your own platform right under your feet (you are standing on it), or null.
+func _own_platform_under(p):
+	if not p.is_on_floor():
+		return null
+	var o = p.global_transform.origin
+	var hit = p.get_world().direct_space_state.intersect_ray(o, o - Vector3(0, feet(p) + 0.2, 0), [p], FLOOR_LAYER)
+	if hit.empty():
+		return null
+	var c = hit["collider"]
+	return c if platforms.get(_my_id(), []).has(c) else null
+
+# A platform of yours that is not counting down: the one you stand on, and the newest until you have stood on it and left.
+func _held(b, ice):
+	if not ice:
+		return false
+	return b == standing_on or (b == newest and not newest_touched)
+
+func spawn_platform(owner, feet, color, size = PLATFORM_SIZE, id = 0):
 	var body = StaticBody.new()
 	body.collision_layer = FLOOR_LAYER
 	body.collision_mask = 0
 	var shape = CollisionShape.new()
 	var box = BoxShape.new()
-	box.extents = PLATFORM_SIZE * 0.5
+	box.extents = size * 0.5
 	shape.shape = box
 	body.add_child(shape)
 	var mesh = MeshInstance.new()
 	var cube = CubeMesh.new()
-	cube.size = PLATFORM_SIZE
+	cube.size = size
 	mesh.mesh = cube
 	var mat = SpatialMaterial.new()
 	mat.flags_transparent = true
@@ -287,8 +370,9 @@ func spawn_platform(owner, feet, color):
 	body.add_child(mesh)
 	body.set_meta("age", 0.0)
 	body.set_meta("mat", mat)
+	body.set_meta("id", id)
 	_world_root().add_child(body)
-	body.global_transform.origin = feet - Vector3(0, PLATFORM_SIZE.y * 0.5 + 0.01, 0)
+	body.global_transform.origin = feet - Vector3(0, size.y * 0.5 + 0.01, 0)
 	var list = platforms.get(owner, [])
 	list.append(body)
 	while list.size() > MAX_PLATFORMS:
@@ -297,23 +381,24 @@ func spawn_platform(owner, feet, color):
 	platforms[owner] = list
 	return body
 
-func _tick_platforms(delta):
+func _tick_platforms(delta, ice = false):
+	var mine = _my_id()
 	for owner in platforms.keys():
 		var keep = []
 		for b in platforms[owner]:
 			if not is_instance_valid(b):
 				continue
 			var age = b.get_meta("age") + delta
+			if owner == mine and _held(b, ice):
+				age = 0.0
 			b.set_meta("age", age)
 			if age >= PLATFORM_LIFE:
 				b.queue_free()
 				continue
 			var left = PLATFORM_LIFE - age
-			if left < PLATFORM_FADE:
-				var k = left / PLATFORM_FADE
-				var mat = b.get_meta("mat")
-				mat.albedo_color.a = 0.6 * k
-				b.scale = Vector3(0.4 + 0.6 * k, 1.0, 0.4 + 0.6 * k)
+			var k = clamp(left / PLATFORM_FADE, 0.0, 1.0)
+			b.get_meta("mat").albedo_color.a = 0.6 * k
+			b.scale = Vector3(0.4 + 0.6 * k, 1.0, 0.4 + 0.6 * k)
 			keep.append(b)
 		platforms[owner] = keep
 
@@ -327,17 +412,36 @@ func _world_root():
 # Caster's Rod: hover over water, blink, portals
 # ---------------------------------------------------------------------------------------------------------------
 
-func _hover(p, on):
+# The Caster's Rod hover: the capsule goes down HOVER_HEIGHT (and you up by as much, so nothing sinks into the ground).
+func _shift_shape(p, on):
+	var cs = p.get_node_or_null("CollisionShape")
+	if cs == null or on == shape_shifted:
+		return
+	if on:
+		shape_home = cs.translation
+		cs.translation = shape_home - Vector3(0, HOVER_HEIGHT, 0)
+		p.global_transform.origin += Vector3(0, HOVER_HEIGHT, 0)
+	else:
+		cs.translation = shape_home
+	shape_shifted = on
+
+# The game's drowning check is off while we hold you up over water.
+func _water_guard(p, off):
 	var wd = p.get_node_or_null("water_detect")
-	if not on:
-		if water_detect_off and wd != null:
-			wd.set_deferred("monitoring", true)     # not allowed to change during the physics step itself
+	if wd == null:
+		return
+	if off and not water_detect_off:
+		wd.set_deferred("monitoring", false)     # not allowed to change during the physics step itself
+		water_detect_off = true
+	elif not off and water_detect_off:
+		wd.set_deferred("monitoring", true)
 		water_detect_off = false
+
+# Over water with the Caster's Rod: an invisible floor at the visible surface (the lowered capsule keeps you above it).
+func _hover_floor(p, on, surface):
+	if not on or surface == null:
 		_park_hover()
 		return
-	if wd != null and wd.monitoring and not water_detect_off:
-		wd.set_deferred("monitoring", false)
-		water_detect_off = true
 	if hover_body == null or not is_instance_valid(hover_body):
 		hover_body = StaticBody.new()
 		hover_body.name = "MagicRodsHover"
@@ -345,43 +449,48 @@ func _hover(p, on):
 		hover_body.collision_mask = 0
 		var cs = CollisionShape.new()
 		var box = BoxShape.new()
-		box.extents = Vector3(1.2, 0.05, 1.2)
+		box.extents = Vector3(1.6, 0.05, 1.6)
 		cs.shape = box
 		hover_body.add_child(cs)
 		_world_root().add_child(hover_body)
-	var water_y = _water_below(p)
-	if water_y == null:
-		_park_hover()
-		return
 	var o = p.global_transform.origin
-	hover_body.global_transform.origin = Vector3(o.x, water_y + HOVER - 0.05, o.z)
+	hover_body.global_transform.origin = Vector3(o.x, surface + 0.02 - 0.05, o.z)
 
 func _park_hover():
 	if hover_body != null and is_instance_valid(hover_body):
 		hover_body.global_transform.origin = Vector3(0, -10000, 0)
 
-# The height of the water right under the player, or null when there is ground (or nothing) first.
+# The height of the visible water right under the player, or null when there is ground (or nothing) first.
 func _water_below(p):
 	var space = p.get_world().direct_space_state
 	var from = p.global_transform.origin
-	var to = from - Vector3(0, FEET + 3.0, 0)
+	var to = from - Vector3(0, feet(p) + 3.0, 0)
 	var skip = [p]
 	if hover_body != null: skip.append(hover_body)
 	for owner in platforms.keys():
 		for b in platforms[owner]:
 			if is_instance_valid(b): skip.append(b)
 	for _i in 8:
-		var hit = space.intersect_ray(from, to, skip, 0x7FFFFFFF, true, true)
+		var hit = space.intersect_ray(from, to, skip, 0x7FFFFFFF & ~FLOOR_LAYER, true, true)
 		if hit.empty():
 			return null
 		var c = hit["collider"]
 		if c is Area:
 			if c.is_in_group("water"):
-				return hit["position"].y
+				return _surface_of(c, hit["position"].y)
 			skip.append(c)
 			continue
 		return null
 	return null
+
+# The water scenes keep the visible surface in a child mesh called "main"; without one, the top of the drowning box.
+func _surface_of(area, fallback):
+	var par = area.get_parent()
+	if par != null:
+		var m = par.get_node_or_null("main")
+		if m is Spatial:
+			return m.global_transform.origin.y
+	return fallback
 
 # The game starts a belly slide when you jump in the air. With the Caster's Rod we take it back and blink forward instead.
 func _blink(p, on):
@@ -440,27 +549,48 @@ func blink_fx(from, to, color):
 
 # --- portals ---
 
+# A double right-click arms the portal reticle (a single right-click still just turns the camera).
+func _input(event):
+	if not event.is_action_pressed("secondary_action") or event.is_echo():
+		return
+	var p = _local_player()
+	if p == null or held_rod(p) != "casters_rod" or bool(p.busy):
+		return
+	var now = OS.get_ticks_msec()
+	if now - last_rclick < DOUBLE_CLICK_MS:
+		aim_armed = true
+		last_rclick = 0
+	else:
+		last_rclick = now
+
 func _process(_delta):
 	var p = _local_player()
 	var can_aim = p != null and held_rod(p) == "casters_rod" and not bool(p.busy)
-	if can_aim and Input.is_action_pressed("secondary_action"):
+	if aim_armed and can_aim and Input.is_action_pressed("secondary_action"):
 		aiming = true
 		var hit = aim_target(p)
 		reticle.visible = true
+		reticle.rect_position = Vector2.ZERO
+		reticle.rect_size = reticle.get_viewport_rect().size
 		reticle.color = _next_portal_color()
 		reticle.has_target = not hit.empty()
 		reticle.update()
 		if not hit.empty():
+			if preview.get_parent() != _world_root():
+				if preview.get_parent() != null: preview.get_parent().remove_child(preview)
+				_world_root().add_child(preview)
 			preview.visible = true
 			_orient(preview, _portal_spot(p, hit))
 			preview.material_override.set_shader_param("tint", reticle.color)
 		else:
 			preview.visible = false
-	elif aiming:
+	elif aiming or aim_armed:
+		var was = aiming
 		aiming = false
+		aim_armed = false
 		reticle.visible = false
 		preview.visible = false
-		if can_aim:
+		if was and can_aim:
 			var hit = aim_target(p)
 			if not hit.empty():
 				place_portal(p, hit)
@@ -473,8 +603,15 @@ func _inverse(c):
 	return Color(1.0 - c.r, 1.0 - c.g, 1.0 - c.b)
 
 # Where the middle of the screen points (the reticle), up to PORTAL_RANGE away: {"position", "normal"} or empty.
+# The camera the world is drawn with (the game draws the world in its own viewport, not the window's).
+func _camera(p = null):
+	var pl = p if p != null else me
+	if pl != null and is_instance_valid(pl) and pl.get_viewport() != null and pl.get_viewport().get_camera() != null:
+		return pl.get_viewport().get_camera()
+	return get_viewport().get_camera()
+
 func aim_target(p):
-	var cam = get_viewport().get_camera()
+	var cam = _camera(p)
 	if cam == null:
 		return {}
 	var from = cam.global_transform.origin
@@ -576,8 +713,7 @@ func _build_reticle():
 	var mat = ShaderMaterial.new()
 	mat.shader = _shader()
 	preview.material_override = mat
-	preview.visible = false
-	add_child(preview)
+	preview.visible = false          # goes into the world (next to the player) the first time it is shown
 
 class Reticle extends Control:
 	var color = Color(0.3, 0.6, 1.0)
@@ -600,7 +736,7 @@ func _orient(n, spot):
 	var normal = spot["normal"].normalized()
 	var up = Vector3.UP
 	if abs(normal.y) > 0.6:
-		var cam = get_viewport().get_camera()
+		var cam = _camera()
 		up = -cam.global_transform.basis.z if cam != null else Vector3.FORWARD
 		up.y = 0
 		if up.length() < 0.01: up = Vector3.FORWARD
@@ -613,7 +749,7 @@ func _orient(n, spot):
 func _portal_touch(p, delta):
 	if portal_cool > 0.0:
 		portal_cool -= delta
-	var body = p.global_transform.origin - Vector3(0, 0.45, 0)
+	var body = p.global_transform.origin - Vector3(0, feet(p) - 0.55, 0)      # 0.55 m above the bottom of the capsule
 	if exit_lock != null and (not is_instance_valid(exit_lock) or not _inside(exit_lock, body)):
 		exit_lock = null
 	if portal_cool > 0.0:
@@ -629,9 +765,9 @@ func _portal_touch(p, delta):
 			var bn = b.get_meta("normal")
 			var out = b.global_transform.origin + bn * 0.9
 			if abs(bn.y) > 0.6:
-				out = b.global_transform.origin + bn * (FEET + 0.25)
+				out = b.global_transform.origin + bn * (feet(p) + 0.25)
 			else:
-				out.y = b.global_transform.origin.y - PORTAL_SIZE.y * 0.5 + FEET + 0.1
+				out.y = b.global_transform.origin.y - PORTAL_SIZE.y * 0.5 + feet(p) + 0.1
 			p.global_transform.origin = out
 			p.gravity_vec = bn * 3.0 if bn.y > -0.6 else Vector3.ZERO
 			p.dive_vec = Vector3.ZERO
@@ -725,7 +861,16 @@ func handle(sender, action, params):
 	match action:
 		"_mr_ice":
 			if params.size() >= 2 and _vec_ok(params[0]):
-				spawn_platform(sender, params[0], _color_of(params[1]))
+				var size = PLATFORM_SIZE
+				if params.size() >= 3 and (typeof(params[2]) == TYPE_REAL or typeof(params[2]) == TYPE_INT) and params[2] >= 0.5 and params[2] <= 4.0:
+					size = Vector3(params[2], PLATFORM_SIZE.y, params[2])
+				var id = params[3] if params.size() >= 4 and typeof(params[3]) == TYPE_INT else 0
+				spawn_platform(sender, params[0], _color_of(params[1]), size, id)
+		"_mr_ice_touch":
+			if params.size() >= 1 and typeof(params[0]) == TYPE_INT and params[0] != 0:
+				for b in platforms.get(sender, []):
+					if is_instance_valid(b) and b.get_meta("id") == params[0]:
+						b.set_meta("age", 0.0)
 		"_mr_portal":
 			if params.size() >= 4 and typeof(params[0]) == TYPE_INT and (params[0] == 0 or params[0] == 1) and _vec_ok(params[1]) and _vec_ok(params[2]) and params[2].length() > 0.1:
 				set_portal(sender, params[0], params[1], params[2], _color_of(params[3]))

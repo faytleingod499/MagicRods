@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.8.1
+- Lightning Rod: jump height boost is now 4x (was 10x).
+- Ice Rod: stepping onto water makes ice platforms under you, so you can walk across it. Platforms now last 15 seconds, and only start melting once you leave them: the one you stand on and your newest one wait, and landing on a platform starts its time over. Putting the rod away starts them all melting.
+- Caster's Rod: you now float half a meter above the ground, and over water you float at the water you see instead of sinking into it.
+- Caster's Rod portals: double right-click (and keep holding) to aim, let go to open the portal. A single right-click turns the camera as before. Fixed the reticle showing in the corner of the screen and portals not appearing.
+
 ## 2.8.0
 - Each rod now costs $1,000,000 in the Magic Rods menu.
 - Rods have powers while you hold them:
