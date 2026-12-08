@@ -27,7 +27,7 @@ extends Node
 #  - The game rebuilds other players' rods every few seconds, so _keep_fresh puts the lightning back every frame.
 #  - Price: PRICE (0 = free while testing). A price above 0 is taken from PlayerData.money.
 
-const VERSION = "2.6.0"
+const VERSION = "2.6.1"
 const ID = "MagicRods"                       # our mod id, also the first half of every item id ("MagicRods.storm_rod")
 const PREFIX = "[MagicRods] "
 const FX_NAME = "MagicRodFx"
@@ -74,6 +74,23 @@ var locked_hud = null
 var theme_applied = false
 var note_until = 0.0
 var clock = 0.0
+
+# The shared shaders and textures live in Engine metadata for the whole session. Left there, they are only freed after the
+# graphics system is already shut down, which crashed the game every time it was closed. Let go of them while the game is
+# still shutting down in the right order.
+func _release_shared():
+	if VisualServer.is_connected("frame_pre_draw", self, "_keep_fresh"):
+		VisualServer.disconnect("frame_pre_draw", self, "_keep_fresh")
+	for k in Engine.get_meta_list():
+		if str(k).begins_with("magicrods_"):
+			Engine.remove_meta(k)
+
+func _exit_tree():
+	_release_shared()
+
+func _notification(what):
+	if what == MainLoop.NOTIFICATION_WM_QUIT_REQUEST:
+		_release_shared()
 
 func _ready():
 	for d in RODS:

@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.6.1
+- Fixes the game crashing when you close it. The rods' shared effects were still held when the graphics system shut down; they are now let go first. Nothing else changes.
+
 ## 2.6.0
 - New rod: the **Caster's Rod**. A jet-black rod (the color slider never changes the body) with glowing runes that write themselves across it. In place of the usual fittings, three small magic circles turn slowly around the rod, each one the opposite way to the one before. The circles have an inner and an outer circle with "Ethers Wolf Park" written between them in an Ancient Hylian style script, and a wolf, a raccoon and a panda face in the gaps. The fishing line is a line of the same glowing symbols. The reel is black with glowing plates. Casting makes the circles spin fast for a moment.
 - The slider colors the runes, the circles, the line and the reel's glow. The default is a bright, slightly see-through blue (Default color brings it back). Other players with the mod see your color.
