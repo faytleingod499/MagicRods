@@ -27,7 +27,6 @@ const CIRCLE_ALPHA = 0.8
 const BODY_SHADER = "shader_type spatial;\nrender_mode blend_mix, cull_back;\nuniform sampler2D atlas : hint_albedo;\nuniform vec4 tint : hint_color = vec4(0.25, 0.6, 1.0, 1.0);\nvarying vec3 mv;\nfloat hh(vec2 p) {\n\treturn fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);\n}\nvoid vertex() {\n\tmv = VERTEX;\n}\nvoid fragment() {\n\tfloat r = max(1.1 - 0.0196 * (mv.y + 3.4), 0.12);\n\tfloat s = -log(r) / 0.0196;\n\tfloat ang = atan(mv.x, mv.z + 0.28) / 6.2831853 + 0.5;\n\tvec2 g = vec2(ang * 5.0, s / 2.51);\n\tvec2 cell = floor(g);\n\tvec2 f = fract(g);\n\tfloat rnd = hh(cell);\n\tfloat t = TIME / (7.0 + rnd * 6.0) + rnd * 10.0;\n\tfloat ph = fract(t);\n\tfloat gl = floor(hh(cell + floor(t) * 17.0) * 52.0);\n\tvec2 ai = vec2(mod(gl, 8.0), floor(gl / 8.0));\n\tvec2 q = (f - 0.06) / 0.88;\n\tfloat inbox = step(0.0, q.x) * step(q.x, 1.0) * step(0.0, q.y) * step(q.y, 1.0);\n\tfloat down = 1.0 - clamp(q.y, 0.0, 1.0);\n\tfloat pen = clamp(ph / 0.4, 0.0, 1.0) * 1.15;\n\tfloat wipe = 1.0 - smoothstep(pen - 0.1, pen, down + 0.12 * hh(floor(q * 14.0) + cell));\n\tfloat lead = smoothstep(pen - 0.22, pen - 0.02, down) * (1.0 - step(pen, down));\n\tfloat a = texture(atlas, (ai + vec2(clamp(q.x, 0.0, 1.0), 1.0 - clamp(q.y, 0.0, 1.0))) / 8.0).a;\n\ta *= inbox * wipe * (1.0 - smoothstep(0.78, 1.0, ph)) * (1.0 - smoothstep(38.0, 45.0, mv.y));\n\tALBEDO = vec3(0.012, 0.012, 0.016);\n\tROUGHNESS = 0.3;\n\tSPECULAR = 0.55;\n\tEMISSION = tint.rgb * a * (2.0 + 1.6 * lead);\n}\n"
 const LINE_SHADER = "shader_type spatial;\nrender_mode blend_mix, cull_back;\nuniform sampler2D atlas : hint_albedo;\nuniform vec4 tint : hint_color = vec4(0.25, 0.6, 1.0, 1.0);\nuniform float seed = 0.0;\nvarying vec3 mv;\nvarying float ylen;\nfloat hh(vec2 p) {\n\treturn fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);\n}\nvoid vertex() {\n\tmv = VERTEX;\n\tylen = length(WORLD_MATRIX[1].xyz);\n\tVERTEX.xz *= 1.6;\n}\nvoid fragment() {\n\tfloat n = max(1.0, floor(ylen / 0.06 + 0.5));\n\tfloat ang = atan(mv.x, mv.z) / 6.2831853 + 0.5;\n\tvec2 g = vec2(ang * 2.0, clamp(mv.y / 1.009, 0.0, 0.9999) * n);\n\tvec2 cell = floor(g) + vec2(seed * 7.0, seed * 3.0);\n\tvec2 f = fract(g);\n\tfloat rnd = hh(cell);\n\tfloat t = TIME / (4.0 + rnd * 4.0) + rnd * 10.0;\n\tfloat ph = fract(t);\n\tfloat gl = floor(hh(cell + floor(t) * 17.0) * 52.0);\n\tvec2 ai = vec2(mod(gl, 8.0), floor(gl / 8.0));\n\tvec2 q = (f - 0.06) / 0.88;\n\tfloat inbox = step(0.0, q.x) * step(q.x, 1.0) * step(0.0, q.y) * step(q.y, 1.0);\n\tfloat down = 1.0 - clamp(q.y, 0.0, 1.0);\n\tfloat pen = clamp(ph / 0.3, 0.0, 1.0) * 1.15;\n\tfloat wipe = 1.0 - smoothstep(pen - 0.1, pen, down + 0.1 * hh(floor(q * 10.0) + cell));\n\tfloat a = texture(atlas, (ai + vec2(clamp(q.x, 0.0, 1.0), 1.0 - clamp(q.y, 0.0, 1.0))) / 8.0).a;\n\ta *= inbox * wipe * (1.0 - smoothstep(0.85, 1.0, ph));\n\tALBEDO = vec3(0.012, 0.012, 0.016);\n\tROUGHNESS = 0.3;\n\tEMISSION = tint.rgb * (0.12 + a * 2.6);\n}\n"
 const HIDE_SHADER = "shader_type spatial;\nvoid fragment() {\n\tdiscard;\n}\n"
-const CIRCLE_SHADER = "shader_type spatial;\nrender_mode unshaded, blend_mix, cull_disabled, depth_draw_never;\nuniform sampler2D art : hint_albedo;\nuniform vec4 tint : hint_color = vec4(0.25, 0.6, 1.0, 1.0);\nuniform float opacity = 0.8;\nvoid fragment() {\n\tfloat a = texture(art, UV).a;\n\tALBEDO = mix(tint.rgb, vec3(1.0), 0.2);\n\tALPHA = a * opacity;\n}\n"
 
 var rod_id = ""                # set by main.gd
 var rod = null                 # the ItemMesh scene we dress up
@@ -36,6 +35,7 @@ var tip = null                 # its hotspot (Position3D at the rod tip)
 var line = null                # the player's bobber/line node (its rope pieces become the line of runes)
 var cyl = null                 # the rod's mesh
 var color = DEFAULT_COLOR
+var applied = null             # the color the materials were last given
 var hidden = []                # nodes we hid, shown again on detach
 var body_mat = null
 var hide_mat = null
@@ -86,12 +86,16 @@ func _ready():
 		lm.set_shader_param("seed", float(i))
 		lm.set_meta("magicrods_caster", true)
 		line_mats.append(lm)
-	var art = load("res://mods/MagicRods/caster_circle.png")
 	for i in range(CIRCLE_BONES.size()):
-		var m = ShaderMaterial.new()
-		m.shader = _shared_shader(CIRCLE_SHADER)
-		m.set_shader_param("art", art)
-		m.set_shader_param("opacity", CIRCLE_ALPHA)
+		# A plain see-through, unshaded material with the circle picture (not a custom shader: the engine's own material
+		# path is the sturdiest way to get a texture with transparency drawn the same on every graphics card).
+		var m = SpatialMaterial.new()
+		m.flags_unshaded = true
+		m.flags_transparent = true
+		m.flags_do_not_receive_shadows = true
+		m.params_cull_mode = SpatialMaterial.CULL_DISABLED
+		m.params_depth_draw_mode = SpatialMaterial.DEPTH_DRAW_DISABLED
+		m.albedo_texture = _circle_art()
 		circle_mats.append(m)
 		var q = QuadMesh.new()
 		q.size = Vector2(CIRCLE_RADIUS[i] * 2.0, CIRCLE_RADIUS[i] * 2.0)
@@ -111,9 +115,16 @@ func _ready():
 
 func set_color(c):
 	color = c
+	if applied != null and applied == c:
+		return                           # main.gd calls this every scan; only touch the materials when the color changed
+	applied = c
 	if body_mat: body_mat.set_shader_param("tint", c)
+	var ring = Color(lerp(c.r, 1.0, 0.2), lerp(c.g, 1.0, 0.2), lerp(c.b, 1.0, 0.2), CIRCLE_ALPHA)
 	for m in circle_mats:
-		m.set_shader_param("tint", c)
+		if m.albedo_color != ring:
+			m.albedo_color = ring
+		if m.albedo_texture == null:
+			m.albedo_texture = _circle_art()
 	for m in line_mats:
 		m.set_shader_param("tint", c)
 	if light: light.light_color = c
@@ -124,6 +135,12 @@ func crack():
 
 # One Shader resource for the whole session (every new Shader resource is compiled by the graphics driver the first time it
 # is drawn, which can stall the game for a moment; see lightning_fx.gd).
+func _circle_art():
+	var art = load("res://mods/MagicRods/caster_circle.png")
+	if art == null:
+		art = ResourceLoader.load("res://mods/MagicRods/caster_circle.png", "", true)
+	return art
+
 func _shared_shader(code):
 	var key = "magicrods_shader_" + str(code.hash())
 	if Engine.has_meta(key):

@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.6.2
+- Caster's Rod: the magic circles use the game's own see-through material instead of a custom shader, and the materials are only updated when the color actually changes. This is meant to fix the circles turning into opaque squares after changing the color.
+
 ## 2.6.1
 - Fixes the game crashing when you close it. The rods' shared effects were still held when the graphics system shut down; they are now let go first. Nothing else changes.
 
