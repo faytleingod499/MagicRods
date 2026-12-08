@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.8.4
+- Fixed the Ice Rod and Caster's Rod not noticing the water on the island's lakes (and the ocean): the game's invisible "fishing floor" just above the water was taken for ground. This is what made you sink, and what made the Caster's Rod bounce.
+
 ## 2.8.3
 - Ice platforms on water and the Caster's Rod float now sit at the highest point the waves of that water reach, at a fixed height. They no longer end up under the water, and the Caster's Rod float no longer bounces. Ice platforms no longer move with the waves.
 

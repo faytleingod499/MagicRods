@@ -512,6 +512,9 @@ func _water_below(p):
 				return [c, hit["position"].y]
 			skip.append(c)
 			continue
+		if c.is_in_group("valid_water"):
+			skip.append(c)          # the invisible floor the game casts the bobber onto (layer 256); the player falls through it
+			continue
 		return null
 	return null
 
