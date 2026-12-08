@@ -6,7 +6,8 @@ extends Node
 # (same look as the pet and plushie buttons) opens a menu with one row per rod. Buy puts the rod in your inventory and you
 # equip it from the inventory like any other rod. Once you own it, click its name in the menu to open a color slider
 # (it runs from black through the rainbow to white); the name in the menu and your rod change color as you drag. A small
-# speaker button next to the rod mutes its sound. While the rod is held it and its line are drawn as lightning (see
+# speaker button next to the rod mutes its sound. Under the slider, an RGB button makes that rod's color cycle slowly around
+# the rainbow (click it again, drag the slider or press Default color to stop). While the rod is held it and its line are drawn as lightning (see
 # lightning_fx.gd), and casting the line gives a lightning crack (a flash of bolts and a sound).
 #
 # How it fits into the game (built on Lure and ItemForge):
@@ -27,7 +28,7 @@ extends Node
 #  - The game rebuilds other players' rods every few seconds, so _keep_fresh puts the lightning back every frame.
 #  - Price: PRICE (0 = free while testing). A price above 0 is taken from PlayerData.money.
 
-const VERSION = "2.6.2"
+const VERSION = "2.7.0"
 const ID = "MagicRods"                       # our mod id, also the first half of every item id ("MagicRods.storm_rod")
 const PREFIX = "[MagicRods] "
 const FX_NAME = "MagicRodFx"
@@ -46,6 +47,8 @@ const SCAN_EVERY = 0.25            # seconds between looking at the players
 const RANGE = 45.0                 # meters from the camera; farther rods stay normal (saves work)
 const MAX_RODS = 12                # most lightning rods drawn at once (the nearest ones win)
 const DEFAULT_POSITION = 0.62      # where the slider starts (blue)
+const RGB_PERIOD = 30.0            # seconds for the RGB button to go once around the rainbow
+const RGB_SHARE_EVERY = 2.0        # seconds between sending the cycling color to the other players
 
 var price = 0                      # 0 = free while testing
 
@@ -74,6 +77,9 @@ var locked_hud = null
 var theme_applied = false
 var note_until = 0.0
 var clock = 0.0
+var rgb_phase = 0.0                # where the rainbow is (0..1), shared by every rod that has RGB on
+var rgb_ui = 0.0                   # seconds since the menu colors were last repainted for RGB
+var rgb_share = 0.0                # seconds since the cycling color was last sent to the other players
 
 # The shared shaders and textures live in Engine metadata for the whole session. Left there, they are only freed after the
 # graphics system is already shut down, which crashed the game every time it was closed. Let go of them while the game is
@@ -183,6 +189,7 @@ func _on_cast(ctx):
 
 func _process(delta):
 	clock += delta
+	_tick_rgb(delta)
 	_update_button()
 	if note.visible and clock > note_until:
 		note.visible = false
@@ -193,6 +200,40 @@ func _process(delta):
 		return
 	scan = 0.0
 	_scan()
+
+# The RGB buttons: turn the rainbow, keep your own rod on the current color every frame (the scan only runs four times a second),
+# repaint the menu a few times a second, and tell the other players now and then (their copy of the rod only learns the color
+# when ItemForge sends it).
+func _tick_rgb(delta):
+	var any = false
+	for d in RODS:
+		if ui[d["id"]]["rgb"]:
+			any = true
+	if not any:
+		return
+	rgb_phase = fmod(rgb_phase + delta / RGB_PERIOD, 1.0)
+	rgb_ui += delta
+	if rgb_ui >= 0.1:
+		rgb_ui = 0.0
+		for d in RODS:
+			if ui[d["id"]]["rgb"]:
+				_paint_row(d["id"])
+				ui[d["id"]]["rgb_button"].update()
+	if enabled:
+		var me = null
+		for p in get_tree().get_nodes_in_group("controlled_player"):
+			me = p
+		if me != null and is_instance_valid(me):
+			var rod = _rod_of(me)
+			var rid = _rod_id_of(me.get("held_item"))
+			if rod != null and rid != "" and ui[rid]["rgb"]:
+				var fx = rod.get_node_or_null(FX_NAME)
+				if fx != null:
+					fx.set_color(_my_color(rid))
+				rgb_share += delta
+				if rgb_share >= RGB_SHARE_EVERY:
+					rgb_share = 0.0
+					_share_color()
 
 # The game rebuilds another player's rod every few seconds (it re-sends the held item and the new copy is a new scene), and
 # our lightning dies with the old scene. So every frame, for the players that had lightning at the last scan, put it back at
@@ -391,6 +432,8 @@ func _bar_color(v):
 func _my_color(rid):
 	var s = ui[rid]
 	var d = _def(rid)
+	if s["rgb"]:
+		return Color.from_hsv(rgb_phase, 1.0, 1.0)
 	if d["default_color"] != null and not s["custom"]:
 		return d["default_color"]
 	return _bar_color(s["value"])
@@ -405,8 +448,8 @@ func _draw_bar(rid):
 		bar.draw_rect(Rect2(x, 3, step + 0.5, size.y - 6), _bar_color((x + step * 0.5) / size.x))
 		x += step
 	bar.draw_rect(Rect2(0, 3, size.x, size.y - 6), Color(1, 1, 1, 0.55), false)
-	if _def(rid)["default_color"] != null and not s["custom"]:
-		return                                  # on the rod's own default color: no handle until you move the slider
+	if s["rgb"] or (_def(rid)["default_color"] != null and not s["custom"]):
+		return                                  # cycling, or on the rod's own default color: no handle until you move the slider
 	var mx = clamp(s["value"], 0.0, 1.0) * size.x
 	bar.draw_rect(Rect2(mx - 3, 0, 6, size.y), Color(1, 1, 1, 0.95))
 	bar.draw_rect(Rect2(mx - 3, 0, 6, size.y), Color(0, 0, 0, 0.7), false)
@@ -429,9 +472,17 @@ func _set_bar(x, rid):
 	var s = ui[rid]
 	s["value"] = clamp(x / max(1.0, s["bar"].rect_size.x), 0.0, 1.0)
 	s["custom"] = true
+	s["rgb"] = false                  # moving the slider stops the cycling
+	s["rgb_button"].update()
 	_apply_color(rid)
 
 func _apply_color(rid):
+	_paint_row(rid)
+	ui[rid]["bar"].update()
+	scan = SCAN_EVERY               # let the held rod pick the color up on the next frame
+
+# The menu's own colors (the little square and the name) for one rod.
+func _paint_row(rid):
 	var s = ui[rid]
 	var c = _my_color(rid)
 	s["swatch"].color = c
@@ -441,13 +492,13 @@ func _apply_color(rid):
 	var back = _glass(Color(0.85, 0.9, 1.0, 0.8), Color(1, 1, 1, 0.6), 6, 0) if dark else StyleBoxEmpty.new()
 	for k in ["normal", "hover", "pressed", "disabled"]:
 		s["name_button"].add_stylebox_override(k, back)
-	s["bar"].update()
-	scan = SCAN_EVERY               # let the held rod pick the color up on the next frame
 
 func _reset_color(rid):
 	var s = ui[rid]
 	s["value"] = DEFAULT_POSITION
 	s["custom"] = false
+	s["rgb"] = false
+	s["rgb_button"].update()
 	_apply_color(rid)
 	s["bar"].update()
 	_save_config()
@@ -457,6 +508,52 @@ func _reset_color(rid):
 func _share_color():
 	if Forge != null and Forge.has_method("refresh_held"):
 		Forge.refresh_held()
+
+func _toggle_rgb(rid):
+	var s = ui[rid]
+	s["rgb"] = not s["rgb"]
+	s["rgb_button"].update()
+	_apply_color(rid)
+	_save_config()
+	_share_color()
+
+func _on_rgb_hover(on, rid):
+	ui[rid]["rgb_hover"] = on
+	ui[rid]["rgb_button"].update()
+
+func _on_rgb_input(event, rid):
+	if event is InputEventMouseButton and event.button_index == BUTTON_LEFT and not event.pressed:
+		ui[rid]["rgb_button"].accept_event()
+		_toggle_rgb(rid)
+
+# "RGB" with each letter in a different rainbow color; the border and fill glow while the cycling is on.
+func _draw_rgb(rid):
+	var s = ui[rid]
+	var b = s["rgb_button"]
+	var r = Rect2(Vector2(), b.rect_size)
+	var on = s["rgb"]
+	var hot = s["rgb_hover"]
+	var fill = Color(1, 1, 1, 0.30) if on else (Color(0.3, 1.0, 1.0, 0.30) if hot else Color(0.2, 0.9, 0.95, 0.16))
+	var edge = Color(1, 1, 1, 0.95) if on else (Color(0.8, 1.0, 1.0, 0.8) if hot else Color(0.55, 1.0, 1.0, 0.5))
+	b.draw_style_box(_glass(fill, edge, 8, 0), r)
+	var font = b.get_font("font", "Label")
+	var k = (r.size.y - 4.0) / font.get_height()
+	_fit_width(b, font.get_string_size("RGB").x * k + 20.0)
+	var x = (r.size.x - font.get_string_size("RGB").x * k) * 0.5
+	var base_y = (r.size.y - font.get_height() * k) * 0.5 + font.get_ascent() * k
+	b.draw_set_transform(Vector2(x, base_y), 0.0, Vector2(k, k))
+	var letters = ["R", "G", "B"]
+	var hues = [0.0, 0.33, 0.62]
+	var pen = 0.0
+	for i in range(3):
+		var h = hues[i]
+		if on:
+			h = fmod(rgb_phase + i * 0.12, 1.0)
+		var lc = Color.from_hsv(h, 0.85, 1.0)
+		b.draw_string(font, Vector2(pen, 0), letters[i], lc)
+		b.draw_string(font, Vector2(pen + 0.9, 0), letters[i], lc)      # drawn twice, slightly apart: a bolder, easier to read letter
+		pen += font.get_string_size(letters[i]).x
+	b.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 func _toggle_slider(rid):
 	if not _owned(rid):
@@ -481,6 +578,13 @@ func _on_reset_input(event, rid):
 		ui[rid]["reset_button"].accept_event()
 		_reset_color(rid)
 
+# Make a drawn button exactly as wide as its text needs (the first draw measures the text and the menu then re-fits).
+func _fit_width(b, want):
+	if abs(b.rect_min_size.x - want) > 0.5:
+		b.rect_min_size = Vector2(want, b.rect_min_size.y)
+		b.rect_size = Vector2(want, b.rect_size.y)
+		call_deferred("_place_menu")
+
 func _draw_reset(rid):
 	var reset_button = ui[rid]["reset_button"]
 	var r = Rect2(Vector2(), reset_button.rect_size)
@@ -488,11 +592,12 @@ func _draw_reset(rid):
 		reset_button.draw_style_box(_glass(Color(0.3, 1.0, 1.0, 0.30), Color(0.8, 1.0, 1.0, 0.8), 8, 0), r)
 	else:
 		reset_button.draw_style_box(_glass(Color(0.2, 0.9, 0.95, 0.16), Color(0.55, 1.0, 1.0, 0.5), 8, 0), r)
-	# draw the text scaled down (works for any font) so it fits inside the thin button
+	# draw the text scaled to the button's height (works for any font); the button itself is only as wide as the text
 	var font = reset_button.get_font("font", "Label")
 	var txt = "Default color"
-	var k = min((r.size.y - 4.0) / font.get_height(), (r.size.x - 12.0) / max(1.0, font.get_string_size(txt).x))
+	var k = (r.size.y - 4.0) / font.get_height()
 	var w = font.get_string_size(txt).x * k
+	_fit_width(reset_button, w + 20.0)
 	var base_y = (r.size.y - font.get_height() * k) * 0.5 + font.get_ascent() * k
 	reset_button.draw_set_transform(Vector2((r.size.x - w) * 0.5, base_y), 0.0, Vector2(k, k))
 	reset_button.draw_string(font, Vector2.ZERO, txt, Color(1, 1, 1))
@@ -805,11 +910,13 @@ func _save_config():
 	if file.open(CONFIG_PATH, File.WRITE) == OK:
 		var colors = {}
 		var customs = {}
+		var rgbs = {}
 		for d in RODS:
+			rgbs[d["id"]] = ui[d["id"]]["rgb"]
 			colors[d["id"]] = ui[d["id"]]["value"]
 			customs[d["id"]] = ui[d["id"]]["custom"]
 		# "color" is the Lightning Rod's slider, as in versions before 2.5 (so an older copy still reads it)
-		file.store_string(to_json({"x": button.rect_position.x, "y": button.rect_position.y, "color": ui["lightning_rod"]["value"], "colors": colors, "custom": customs, "muted": muted}))
+		file.store_string(to_json({"x": button.rect_position.x, "y": button.rect_position.y, "color": ui["lightning_rod"]["value"], "colors": colors, "custom": customs, "rgb": rgbs, "muted": muted}))
 		file.close()
 
 func _load_config():
@@ -826,12 +933,15 @@ func _load_config():
 		ui["lightning_rod"]["value"] = clamp(float(data["color"]), 0.0, 1.0)
 	var colors = data.get("colors", {})
 	var customs = data.get("custom", {})
+	var rgbs = data.get("rgb", {})
 	for d in RODS:
 		var rid = d["id"]
 		if typeof(colors) == TYPE_DICTIONARY and colors.has(rid):
 			ui[rid]["value"] = clamp(float(colors[rid]), 0.0, 1.0)
 		if typeof(customs) == TYPE_DICTIONARY and customs.has(rid):
 			ui[rid]["custom"] = bool(customs[rid])
+		if typeof(rgbs) == TYPE_DICTIONARY and rgbs.has(rid):
+			ui[rid]["rgb"] = bool(rgbs[rid])
 		_apply_color(rid)
 	muted = bool(data.get("muted", false))
 	speaker.update()
@@ -841,7 +951,7 @@ func _load_config():
 # Default color button (hidden until you click the name of a rod you own).
 func _build_row(column, d):
 	var rid = d["id"]
-	var s = {"value": DEFAULT_POSITION, "custom": false, "drag": false, "reset_hover": false}
+	var s = {"value": DEFAULT_POSITION, "custom": false, "rgb": false, "drag": false, "reset_hover": false, "rgb_hover": false}
 	ui[rid] = s
 	var row = HBoxContainer.new()
 	row.add_constant_override("separation", 8)
@@ -902,7 +1012,7 @@ func _build_row(column, d):
 	bar.connect("gui_input", self, "_on_bar_input", [rid])
 	slider_row.add_child(bar)
 	var reset_button = Control.new()                   # a plain Control: a Button is never thinner than one text line
-	reset_button.rect_min_size = Vector2(150, 24)
+	reset_button.rect_min_size = Vector2(90, 24)       # fitted to the text on the first draw (_fit_width)
 	reset_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER     # centered under the slider
 	reset_button.mouse_filter = Control.MOUSE_FILTER_STOP
 	reset_button.hint_tooltip = "Put the rod back to its normal color"
@@ -910,7 +1020,22 @@ func _build_row(column, d):
 	reset_button.connect("mouse_entered", self, "_on_reset_hover", [true, rid])
 	reset_button.connect("mouse_exited", self, "_on_reset_hover", [false, rid])
 	reset_button.connect("draw", self, "_draw_reset", [rid])
-	slider_row.add_child(reset_button)
+	var buttons = HBoxContainer.new()                  # Default color and RGB side by side, centered under the slider
+	buttons.add_constant_override("separation", 8)
+	buttons.alignment = BoxContainer.ALIGN_CENTER
+	slider_row.add_child(buttons)
+	buttons.add_child(reset_button)
+	var rgb_button = Control.new()
+	rgb_button.rect_min_size = Vector2(44, 24)         # fitted to the text on the first draw (_fit_width)
+	rgb_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	rgb_button.mouse_filter = Control.MOUSE_FILTER_STOP
+	rgb_button.hint_tooltip = "Cycle slowly through the rainbow (click again to stop)"
+	rgb_button.connect("gui_input", self, "_on_rgb_input", [rid])
+	rgb_button.connect("mouse_entered", self, "_on_rgb_hover", [true, rid])
+	rgb_button.connect("mouse_exited", self, "_on_rgb_hover", [false, rid])
+	rgb_button.connect("draw", self, "_draw_rgb", [rid])
+	buttons.add_child(rgb_button)
+	s["rgb_button"] = rgb_button
 	s["swatch"] = swatch
 	s["name_button"] = name_button
 	s["price_label"] = price_label

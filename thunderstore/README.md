@@ -8,6 +8,7 @@ Magic fishing rods for WEBFISHING.
 
 * A new button opens the **Magic Rods** menu, where you can get the rods for free.
 * Click a rod's name to pick its color, from black through the rainbow to white (the Ice Rod starts out ice blue). The rod, the line and the reel all take the color.
+* Press **RGB** under the slider and that rod's color slowly goes around the rainbow (click again, drag the slider or press Default color to stop).
 * Other players with the mod see your color. Players without it see you holding a normal rod.
 * A small speaker button mutes the thunder (just for you).
 

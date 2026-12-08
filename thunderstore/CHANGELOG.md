@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.7.0
+- New **RGB** button next to Default color under each rod's slider. Turn it on and that rod's color slowly goes around the rainbow (one full turn every 30 seconds). The rod, its line and its reel follow, and so do the name and color square in the menu. Click it again, drag the slider or press Default color to stop. Each rod has its own switch, and it is remembered between sessions. Other players with the mod see the changing color too, in small steps every couple of seconds.
+
 ## 2.6.2
 - Caster's Rod: the magic circles use the game's own see-through material instead of a custom shader, and the materials are only updated when the color actually changes. This is meant to fix the circles turning into opaque squares after changing the color.
 
