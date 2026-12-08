@@ -12,7 +12,7 @@ The Thunderstore page text is in `thunderstore/README.md`.
 - Bump the version in three places: `thunderstore/manifest.json`, `package/MagicRods/manifest.json` (the build copies the first into it) and `VERSION` in `main.gd`.
 
 ## Notes
-- Needs ItemForge 0.6.1 or newer (0.4.3 for the reel and the no-flash fixes).
+- Needs ItemForge 0.6.2 or newer (0.4.3 for the reel and the no-flash fixes, 0.6.2 for the crash-on-quit fix).
 - The automated tests that existed before (a stubbed Lure and a real player scene inside the decompiled game) were lost with an earlier working copy; this repository was rebuilt from the released 2.4.5 package plus the 2.4.6 change.
 
 This mod was coded with AI.

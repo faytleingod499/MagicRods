@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.7.2
+- Now needs ItemForge 0.6.2, which fixes the game crashing when you close it after a modded rod was out. Nothing else changes.
+
 ## 2.7.1
 - The rod effects are now taken off every rod the moment the game starts closing, instead of while it is tearing everything down. This is meant to stop a crash on quitting while a rod was out. Nothing else changes.
 
