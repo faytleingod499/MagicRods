@@ -25,8 +25,10 @@ extends Node
 #    above whatever you stand on (other players see it too, they get your position).
 #  - Water: the game's drowning box (an Area in group "water") is not level with the water you see, and the water you see
 #    is not the mesh either: its shader lifts every vertex (lakes: a noise texture x wave_amp, 0.35-1.0 m; ocean: Gerstner
-#    waves, about +-0.3 m) and the waves move. water_height() works out the same height the shader draws, so floors over
-#    water sit on the visible surface (the hover floor follows the waves every frame; ice platforms on water bob with them).
+#    waves, about +-0.3 m) and the waves move. Following the waves made the hover bounce and still let ice end up under
+#    water in the game, so floors over water sit at water_top(): the highest the waves of that water ever reach (lakes:
+#    the brightest texel of the noise x wave_amp; ocean: the sum of the Gerstner amplitudes). Fixed height: never under
+#    water, never bouncing; at the low point of a wave there is a small gap under the ice.
 #    The drowning check is switched off while we hold you up over water.
 #  - Ice platforms and the hover floor are StaticBodies on collision layer 2: the player collides with it, but the game's
 #    raycasts (casting, the "safe ground" check that sets where you respawn) do not see it.
@@ -134,6 +136,7 @@ func _exit_tree():
 	if preview != null and is_instance_valid(preview): preview.queue_free()
 	portal_shader = null
 	noise_images = {}
+	top_cache = {}
 
 func _my_id():
 	var id = Network.get("STEAM_ID")
@@ -325,14 +328,13 @@ func _own_platform(p, at, size):
 # Walking onto water with the Ice Rod: a platform at the surface under you, and one just ahead when you near its edge.
 func _water_platforms(p, water):
 	var o = p.global_transform.origin
-	if o.y - feet(p) - water_height(water[0], o.x, o.z, water[1]) > WATER_REACH:
+	var h = water_top(water[0], water[1])
+	if o.y - feet(p) - h > WATER_REACH:
 		return
 	var v = Vector3(p.velocity.x, 0, p.velocity.z)
 	for at in [o, o + v * 0.25 + v.normalized() * 0.5]:
-		var h = water_height(water[0], at.x, at.z, water[1])
 		if not _supported(p, at, h):
-			var b = _own_platform(p, Vector3(at.x, h + 0.05, at.z), WATER_PLATFORM_SIZE)
-			b.set_meta("water", water)
+			_own_platform(p, Vector3(at.x, h + 0.05, at.z), WATER_PLATFORM_SIZE)
 
 # Is there one of our floors (platform or hover floor) under this spot?
 func _supported(p, at, surface):
@@ -410,13 +412,6 @@ func _tick_platforms(delta, ice = false):
 			if age >= PLATFORM_LIFE:
 				b.queue_free()
 				continue
-			if b.has_meta("water"):
-				var w = b.get_meta("water")
-				if w[0] != null and is_instance_valid(w[0]):
-					var o = b.global_transform.origin
-					var want = water_height(w[0], o.x, o.z, w[1]) + 0.05 - b.get_meta("thick") * 0.5 - 0.01
-					o.y = move_toward(o.y, want, 0.6 * max(delta, 0.0001))      # rides the waves slowly
-					b.global_transform.origin = o
 			var left = PLATFORM_LIFE - age
 			var k = clamp(left / PLATFORM_FADE, 0.0, 1.0)
 			b.get_meta("mat").albedo_color.a = 0.6 * k
@@ -476,7 +471,7 @@ func _hover_floor(p, on, water):
 		hover_body.add_child(cs)
 		_world_root().add_child(hover_body)
 	var o = p.global_transform.origin
-	hover_body.global_transform.origin = Vector3(o.x, water_height(water[0], o.x, o.z, water[1]) + 0.02 - 0.05, o.z)
+	hover_body.global_transform.origin = Vector3(o.x, water_top(water[0], water[1]) + 0.02 - 0.05, o.z)
 
 func _park_hover():
 	if hover_body != null and is_instance_valid(hover_body):
@@ -485,9 +480,9 @@ func _park_hover():
 # Below the visible surface (a big fall, a wave)? Put the player back on top of it.
 func _lift_out(p, water):
 	var o = p.global_transform.origin
-	var h = water_height(water[0], o.x, o.z, water[1])
+	var h = water_top(water[0], water[1])
 	var bottom = o.y - feet(p)
-	if bottom < h - 0.05 and bottom > h - 4.0:
+	if bottom < h - 0.3 and bottom > h - 4.0:
 		o.y = h + 0.06 + feet(p)
 		p.global_transform.origin = o
 		p.gravity_vec.y = max(p.gravity_vec.y, 0.0)
@@ -520,20 +515,51 @@ func _water_below(p):
 		return null
 	return null
 
-# The water (its drowning Area and the top of that Area) near a spot, or null. For other players' water platforms.
-func _water_at(pos):
-	var space = get_tree().root.get_world().direct_space_state if me == null or not is_instance_valid(me) else me.get_world().direct_space_state
-	var from = pos + Vector3(0, 3.0, 0)
-	var to = pos - Vector3(0, 3.0, 0)
-	var skip = []
-	for _i in 8:
-		var hit = space.intersect_ray(from, to, skip, 0x7FFFFFFF & ~FLOOR_LAYER, false, true)
-		if hit.empty():
-			return null
-		if hit["collider"].is_in_group("water"):
-			return [hit["collider"], hit["position"].y]
-		skip.append(hit["collider"])
-	return null
+# The highest the visible water of this water scene ever gets (crest of the waves): the "main" mesh height plus the largest
+# lift its shader can give. See water_height for the shaders. Cached per material.
+var top_cache = {}
+func water_top(area, fallback):
+	var par = area.get_parent() if area != null and is_instance_valid(area) else null
+	var m = par.get_node_or_null("main") if par != null else null
+	if not (m is MeshInstance):
+		return fallback
+	var base = m.global_transform.origin.y
+	var mat = m.material_override
+	if mat == null:
+		mat = m.get_surface_material(0)
+	if mat == null and m.mesh != null:
+		mat = m.mesh.surface_get_material(0)
+	if not (mat is ShaderMaterial):
+		return base
+	if not top_cache.has(mat):
+		var lift = 0.0
+		var amp = mat.get_shader_param("wave_amp")
+		var oi = mat.get_shader_param("ocean_intensity")
+		if amp != null:
+			var tex = mat.get_shader_param("wave_noise")
+			lift = (_max_red(tex) if tex != null else 1.0) * amp
+		elif oi != null:
+			for key in ["gersner_wave_a", "gersner_wave_b", "gersner_wave_c", "gersner_wave_d", "gersner_wave_e"]:
+				var w = mat.get_shader_param(key)
+				if w is Plane and w.d != 0.0:
+					lift += abs(w.z * oi) / (2.0 * PI / w.d)
+			lift += 0.02      # the small noise term
+		top_cache[mat] = lift
+	return base + top_cache[mat] * m.global_transform.basis.y.length()
+
+func _max_red(tex):
+	var img = noise_images.get(tex)
+	if img == null:
+		img = tex.get_data()
+		if img == null:
+			return 1.0
+		img.lock()
+		noise_images[tex] = img
+	var mx = 0.0
+	for y in range(0, img.get_height(), 2):          # every other texel: fast enough to do once, a hair of margin added
+		for x in range(0, img.get_width(), 2):
+			mx = max(mx, img.get_pixel(x, y).r)
+	return mx + 0.01
 
 # The height of the water you see at (x, z): the water scene's "main" mesh plus what its shader adds. Lakes (water.tres):
 # VERTEX.y += texture(wave_noise, UV + TIME * wave_speed).r * wave_amp. Ocean (extreme_water.tres): five Gerstner waves
@@ -1015,10 +1041,7 @@ func handle(sender, action, params):
 				if params.size() >= 3 and (typeof(params[2]) == TYPE_REAL or typeof(params[2]) == TYPE_INT) and params[2] >= 0.5 and params[2] <= 4.0:
 					size = Vector3(params[2], PLATFORM_SIZE.y, params[2])
 				var id = params[3] if params.size() >= 4 and typeof(params[3]) == TYPE_INT else 0
-				var b = spawn_platform(sender, params[0], _color_of(params[1]), size, id)
-				if size.x > PLATFORM_SIZE.x:
-					var w = _water_at(params[0])
-					if w != null: b.set_meta("water", w)
+				spawn_platform(sender, params[0], _color_of(params[1]), size, id)
 		"_mr_ice_touch":
 			if params.size() >= 1 and typeof(params[0]) == TYPE_INT and params[0] != 0:
 				for b in platforms.get(sender, []):

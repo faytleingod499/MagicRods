@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.8.3
+- Ice platforms on water and the Caster's Rod float now sit at the highest point the waves of that water reach, at a fixed height. They no longer end up under the water, and the Caster's Rod float no longer bounces. Ice platforms no longer move with the waves.
+
 ## 2.8.2
 - Ice platforms on water and the Caster's Rod float now sit on top of the water you see. The water's waves lift its surface above where the game keeps it (up to about a meter on lakes), so 2.8.1 still put them under the water. Ice platforms on water now also ride up and down with the waves.
 - No more belly flop after a high fall while you hold any of the magic rods (you used to stay on your belly until you jumped again).
