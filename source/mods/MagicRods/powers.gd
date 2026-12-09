@@ -51,6 +51,8 @@ const PLATFORM_LIFE = 15.0
 const PLATFORM_FADE = 3.0          # the last seconds it melts away
 const PLATFORM_SIZE = Vector3(1.6, 0.14, 1.6)
 const WATER_PLATFORM_SIZE = Vector3(2.2, 0.14, 2.2)
+const WATER_ICE_LIFT = 0.5        # ice on water goes this far above water_top: in the game the Caster's float (feet = crest + 0.5)
+                                   # lands the feet right at the water in the big lake, so the visible water is about here
 const WATER_REACH = 2.0           # meters above the water your feet may be for a water platform to appear
 const PLATFORM_MIN_RISE = 0.6      # meters you must have risen for a platform (no platform from tiny hops)
 const MAX_PLATFORMS = 40           # per player; the oldest melts first
@@ -329,12 +331,12 @@ func _own_platform(p, at, size):
 func _water_platforms(p, water):
 	var o = p.global_transform.origin
 	var h = water_top(water[0], water[1])
-	if o.y - feet(p) - h > WATER_REACH:
+	if o.y - feet(p) - (h + WATER_ICE_LIFT) > WATER_REACH:
 		return
 	var v = Vector3(p.velocity.x, 0, p.velocity.z)
 	for at in [o, o + v * 0.25 + v.normalized() * 0.5]:
 		if not _supported(p, at, h):
-			_own_platform(p, Vector3(at.x, h + 0.05, at.z), WATER_PLATFORM_SIZE)
+			_own_platform(p, Vector3(at.x, h + WATER_ICE_LIFT + 0.05, at.z), WATER_PLATFORM_SIZE)
 
 # Is there one of our floors (platform or hover floor) under this spot?
 func _supported(p, at, surface):
