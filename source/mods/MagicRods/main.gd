@@ -30,7 +30,7 @@ extends Node
 #  - Price: price (1,000,000 each), taken from PlayerData.money.
 #  - Powers (speed, jump, fishing boosts, ice platforms, hover, blink, portals): powers.gd, a child node of this one.
 
-const VERSION = "2.9.0"
+const VERSION = "2.9.2"
 const ID = "MagicRods"                       # our mod id, also the first half of every item id ("MagicRods.storm_rod")
 const PREFIX = "[MagicRods] "
 const FX_NAME = "MagicRodFx"
@@ -79,6 +79,7 @@ var speakers = {}                  # rod id -> its speaker button (Lightning and
 var speaker_hovers = {}
 var crack_sound = ""             # the sound id ItemForge gives us for the crack
 var ice_sound = ""               # the Ice Rod's looping cracking sound
+var portal_sound = ""            # the Caster's Rod portal opening (deep bass burst)
 var note
 var menu_open = false
 var btn_hover = false
@@ -160,6 +161,8 @@ func _ready():
 func _register_rods():
 	# the crack: a short, loud-ish thunder snap (registered as a game sound so every player's sound manager has it)
 	crack_sound = Forge.register_sound(ID, "crack", "mod://crack.ogg", {"volume_db": -4.0, "unit_size": 4.0, "max_distance": 45.0})
+	# the Caster's Rod portal opening: a deep bass burst with a short dark reverb (tools/make_portal_sound.py), heard from the portal
+	portal_sound = Forge.register_sound(ID, "portal_open", "mod://portal_open.ogg", {"volume_db": -2.0, "unit_size": 6.0, "max_distance": 50.0})
 	# the Ice Rod's constant cracking: quiet, close, repeats while the rod is out (ItemForge >= 0.7.0)
 	ice_sound = Forge.register_sound(ID, "ice_ambience", "mod://ice_ambience.ogg", {"volume_db": -8.0, "unit_size": 2.5, "max_distance": 22.0, "loop": true})
 	for d in RODS:

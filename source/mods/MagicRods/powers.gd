@@ -101,6 +101,7 @@ var touch_timer = 0.0
 var last_rclick = 0
 var aim_armed = false              # a double right-click happened; aiming until the button is let go
 var noise_images = {}              # water noise texture -> its Image (locked), for water_height
+var msg_player = null              # the player whose message is being handled (for sounds at their portals)
 var color_dirty = false            # your portals changed color since you last told the others
 var color_send = 0.0
 
@@ -791,7 +792,18 @@ func place_portal(p, hit):
 		c = _inverse(c)
 	set_portal(_my_id(), next_slot, spot["position"], spot["normal"], c)
 	_send(p, "_mr_portal", [next_slot, spot["position"], spot["normal"], c.to_html(false)])
+	portal_sound(p, spot["position"])
 	next_slot = 1 - next_slot
+
+# The deep bass burst of a portal opening, heard from the portal (main.gd registers it with ItemForge; it plays from the
+# shooter's sound manager, moved to the portal). Each game plays it itself: yours when you shoot, the others' when your
+# new portal arrives (not for re-sends or color updates of a portal that is already there).
+func portal_sound(pl, pos):
+	if main == null or main.get("portal_sound") == null or main.portal_sound == "":
+		return
+	if pl == null or not is_instance_valid(pl) or not pl.has_method("_play_sfx") or pl.get_node_or_null("sound_manager") == null:
+		return
+	pl._play_sfx(main.portal_sound, pos)
 
 # Your portals follow the rod's color as it changes (the first the color, the second its inverse); the others get it
 # about once a second.
@@ -1012,7 +1024,9 @@ func _read_messages():
 			if pl == null or pl.get("owner_id") != action[2] or action[2] == _my_id():
 				continue
 			if typeof(action[1]) == TYPE_ARRAY and _allow(action[2]):
+				msg_player = pl
 				handle(action[2], action[0], action[1])
+				msg_player = null
 		if found:
 			queue[actor_id] = rest
 
@@ -1054,7 +1068,10 @@ func handle(sender, action, params):
 						b.set_meta("age", 0.0)
 		"_mr_portal":
 			if params.size() >= 4 and typeof(params[0]) == TYPE_INT and (params[0] == 0 or params[0] == 1) and _vec_ok(params[1]) and _vec_ok(params[2]) and params[2].length() > 0.1:
-				set_portal(sender, params[0], params[1], params[2], _color_of(params[3]))
+				var before = portals.get(sender, [null, null])[params[0]]
+				var n = set_portal(sender, params[0], params[1], params[2], _color_of(params[3]))
+				if n != before:
+					portal_sound(msg_player, params[1])          # a new portal, not a re-send or a color update
 		"_mr_blink":
 			if params.size() >= 3 and _vec_ok(params[0]) and _vec_ok(params[1]) and params[0].distance_to(params[1]) < 40.0:
 				blink_fx(params[0], params[1], _color_of(params[2]))

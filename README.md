@@ -5,7 +5,7 @@ Magic rods for WEBFISHING (GDWeave mod, pure GDScript): a Lightning Rod (animate
 The Thunderstore page text is in `thunderstore/README.md`.
 
 ## Layout
-- `source/mods/MagicRods/`: `main.gd` (menu, shop, colors, scan), `tools/make_ice_sound.py` (makes `ice_ambience.ogg`, the Ice Rod's cracking loop), `powers.gd` (what each rod does while held: boosts, loot tables, ice platforms, hover, blink, portals, and the `_mr_*` network messages), `lightning_fx.gd`, `caster_fx.gd` and `ice_fx.gd` (the effects), `lightning_rod.tres` / `casters_rod.tres` / `ice_rod.tres` (the items), `caster_circle.png` and `caster_runes.png` (the Caster's Rod art, drawn by `tools/make_caster_art.py`), the rod icons (`.png`), `crack.ogg`
+- `source/mods/MagicRods/`: `main.gd` (menu, shop, colors, scan), `tools/make_ice_sound.py` (makes `ice_ambience.ogg`, the Ice Rod's cracking loop), `tools/make_portal_sound.py` (makes `portal_open.ogg`), `powers.gd` (what each rod does while held: boosts, loot tables, ice platforms, hover, blink, portals, and the `_mr_*` network messages), `lightning_fx.gd`, `caster_fx.gd` and `ice_fx.gd` (the effects), `lightning_rod.tres` / `casters_rod.tres` / `ice_rod.tres` (the items), `caster_circle.png` and `caster_runes.png` (the Caster's Rod art, drawn by `tools/make_caster_art.py`), the rod icons (`.png`), `crack.ogg`
 - `package/MagicRods/manifest.json`: the GDWeave manifest (the build adds `MagicRods.pck` next to it)
 - `thunderstore/`: manifest, README, CHANGELOG, icon of the Thunderstore package
 - `build.sh`: builds `package/MagicRods/MagicRods.pck` and `out/MagicRods-<version>.zip`. Needs Godot 3.5.3 headless (`tools/env.sh`), python3, zip.

@@ -11,7 +11,7 @@ Magic fishing rods for WEBFISHING.
 **Powers while you hold a rod:**
 * **Lightning Rod:** 3x reel speed and catch rate, 25% more experience, 10x running speed, 4x jump height.
 * **Ice Rod:** rain fish without rain, 3x rare fish, 25% more experience, 2x jump height, ice platforms at the top of every jump and when you step onto water, so you can walk across it (they melt 15 seconds after you leave them).
-* **Caster's Rod:** 2x reel speed and catch rate, +50 rod power, float half a meter up (also over water), jump in the air to blink forward, double right-click and hold to aim, let go to open a portal (two portals link up, the second in the inverse color).
+* **Caster's Rod:** 2x reel speed and catch rate, +50 rod power, float half a meter up (also over water), jump in the air to blink forward, double right-click and hold to aim, let go to open a portal (two portals link up, the second in the inverse color) with a deep bass burst.
 * Other players with the mod see your platforms and portals, and can use them.
 
 * Click a rod's name to pick its color, from black through the rainbow to white (the Ice Rod starts out ice blue). The rod, the line and the reel all take the color.

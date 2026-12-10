@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.9.2
+- The Caster's Rod portals now open with a deep bass burst and a short dark echo, heard from where the portal appears. Other players with the mod hear it too.
+
 ## 2.9.0
 - The Ice Rod now makes a quiet, constant sound of deep ice cracking while you hold it (other players with the mod hear it too, fading with distance). A new speaker button next to the Ice Rod in the Magic Rods menu turns it off for you.
 - Now needs ItemForge 0.7.0 (looping sounds).
