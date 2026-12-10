@@ -480,7 +480,12 @@ func _hover_floor(p, on, water):
 		hover_body.add_child(cs)
 		_world_root().add_child(hover_body)
 	var o = p.global_transform.origin
-	hover_body.global_transform.origin = Vector3(o.x, water_top(water[0], water[1]) + 0.02 - 0.05, o.z)
+	hover_body.global_transform.origin = Vector3(o.x, _hover_top(p, water) + 0.02 - 0.05, o.z)
+
+# Where the lowered capsule rests over water. The visible water sits about HOVER_HEIGHT (0.5 m, a world height) above
+# water_top, so the shown feet stay on the visible surface for every size: a small player's capsule rests higher.
+func _hover_top(p, water):
+	return water_top(water[0], water[1]) + HOVER_HEIGHT * (1.0 - size_of(p))
 
 func _park_hover():
 	if hover_body != null and is_instance_valid(hover_body):
@@ -489,7 +494,7 @@ func _park_hover():
 # Below the visible surface (a big fall, a wave)? Put the player back on top of it.
 func _lift_out(p, water):
 	var o = p.global_transform.origin
-	var h = water_top(water[0], water[1])
+	var h = _hover_top(p, water) if shape_shifted else water_top(water[0], water[1])
 	var bottom = o.y - feet(p)
 	if bottom < h - 0.3 and bottom > h - 4.0:
 		o.y = h + 0.06 + feet(p)

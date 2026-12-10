@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.9.4
+- Small characters no longer sink into the water with the Caster's Rod: every size now floats with their feet on the water.
+
 ## 2.9.3
 - Fixed small (or big) characters bouncing over water with the Caster's Rod: the powers now take your character's size into account (also for the Ice Rod's platforms and the portals).
 
