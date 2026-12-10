@@ -6,7 +6,7 @@ extends Node
 # (same look as the pet and plushie buttons) opens a menu with one row per rod. Buy puts the rod in your inventory and you
 # equip it from the inventory like any other rod. Once you own it, click its name in the menu to open a color slider
 # (it runs from black through the rainbow to white); the name in the menu and your rod change color as you drag. A small
-# speaker button next to the rod mutes its sound. Under the slider, an RGB button makes that rod's color cycle slowly around
+# speaker button next to the Lightning Rod mutes its thunder, the one next to the Ice Rod its cracking loop. Under the slider, an RGB button makes that rod's color cycle slowly around
 # the rainbow (click it again, drag the slider or press Default color to stop). While the rod is held it and its line are drawn as lightning (see
 # lightning_fx.gd), and casting the line gives a lightning crack (a flash of bolts and a sound).
 #
@@ -17,7 +17,8 @@ extends Node
 #  - ItemForge.register_rod tells ItemForge about the rod. That is what makes other players safe: ItemForge swaps the item
 #    for a vanilla rod (with a small hidden tag) in the message the game sends to the other players. Players with ItemForge
 #    see the real rod, players without it see a normal rod, and nobody gets an error. The same call also hooks on_cast.
-#  - ItemForge.register_sound adds the crack sound as a normal game sound; ctx.sound plays it.
+#  - ItemForge.register_sound adds the crack sound as a normal game sound; ctx.sound plays it. The Ice Rod's cracking is a
+#    looping ItemForge sound (0.7.0): every game starts it in the on_equip hook and ItemForge stops it on put-away.
 #  - We ask ItemForge which rod a player is holding (forge_key_of, it reads the hidden tag for other players), so this script
 #    never has to look at item names.
 #  - This script looks at all players a few times a second. For every held rod of ours within RANGE of the camera it adds a
@@ -29,7 +30,7 @@ extends Node
 #  - Price: price (1,000,000 each), taken from PlayerData.money.
 #  - Powers (speed, jump, fishing boosts, ice platforms, hover, blink, portals): powers.gd, a child node of this one.
 
-const VERSION = "2.8.5"
+const VERSION = "2.9.0"
 const ID = "MagicRods"                       # our mod id, also the first half of every item id ("MagicRods.storm_rod")
 const PREFIX = "[MagicRods] "
 const FX_NAME = "MagicRodFx"
@@ -72,8 +73,12 @@ var layer
 var button
 var menu
 var speaker
-var muted = false
+var muted = false                  # the Lightning Rod's thunder
+var ice_muted = false              # the Ice Rod's cracking (you then hear it from nobody's Ice Rod)
+var speakers = {}                  # rod id -> its speaker button (Lightning and Ice rows)
+var speaker_hovers = {}
 var crack_sound = ""             # the sound id ItemForge gives us for the crack
+var ice_sound = ""               # the Ice Rod's looping cracking sound
 var note
 var menu_open = false
 var btn_hover = false
@@ -155,6 +160,8 @@ func _ready():
 func _register_rods():
 	# the crack: a short, loud-ish thunder snap (registered as a game sound so every player's sound manager has it)
 	crack_sound = Forge.register_sound(ID, "crack", "mod://crack.ogg", {"volume_db": -4.0, "unit_size": 4.0, "max_distance": 45.0})
+	# the Ice Rod's constant cracking: quiet, close, repeats while the rod is out (ItemForge >= 0.7.0)
+	ice_sound = Forge.register_sound(ID, "ice_ambience", "mod://ice_ambience.ogg", {"volume_db": -8.0, "unit_size": 2.5, "max_distance": 22.0, "loop": true})
 	for d in RODS:
 		Lure.add_content(ID, d["id"], "mod://" + d["id"] + ".tres", [])
 		# no look is given here: the effects are ours (lightning_fx.gd, ice_fx.gd). ItemForge needs to know the rod exists
@@ -162,7 +169,7 @@ func _register_rods():
 		# "wire_data" (ItemForge 0.2.0 and newer): our color travels with the rod so other players see the color you picked
 		# "reel" (ItemForge 0.4.0 and newer): a reel built from parts (plates, knob and a small light that the effect scripts
 		# tint every frame to the rod's color) and a crank that spins while a fish is reeled in
-		Forge.register_rod(ID, d["id"], {"on_cast": [self, "_on_cast"], "wire_data": [self, d["wire"]], "reel": _reel_for(d["id"])})
+		Forge.register_rod(ID, d["id"], {"on_cast": [self, "_on_cast"], "on_equip": [self, "_on_equip"], "wire_data": [self, d["wire"]], "reel": _reel_for(d["id"])})
 	if not Forge.has_method("register_reel"):
 		print(PREFIX + "ItemForge is older than 0.4.0: the rods have no reel. Update ItemForge.")
 	if not Forge.has_method("forge_data_of"):
@@ -601,10 +608,39 @@ func _toggle_slider(rid):
 	_place_menu()
 	call_deferred("_place_menu")
 
-func _toggle_sound():
-	muted = not muted
-	speaker.update()
+func _toggle_sound(rid = "lightning_rod"):
+	if rid == "ice_rod":
+		ice_muted = not ice_muted
+		_apply_sound()
+	else:
+		muted = not muted
+	speakers[rid].update()
 	_save_config()
+
+func _is_muted(rid):
+	return ice_muted if rid == "ice_rod" else muted
+
+# The Ice Rod's cracking loop (ItemForge looping sound, in each player's sound manager): your mute switch stops it on every
+# Ice Rod you can hear, and starts it again for everyone holding one when you unmute. Only on your own game.
+func _apply_sound():
+	if ice_sound == "":
+		return
+	for p in get_tree().get_nodes_in_group("player"):
+		if not is_instance_valid(p):
+			continue
+		var sm = p.get_node_or_null("sound_manager")
+		var a = sm.get_node_or_null(ice_sound) if sm != null else null
+		if a == null:
+			continue
+		if ice_muted:
+			a.stop()
+		elif _rod_id_of(p.get("held_item")) == "ice_rod" and not a.playing:
+			a.play()
+
+# ItemForge hook (runs on every player's game, for every player who takes out one of our rods; effects stay local).
+func _on_equip(ctx):
+	if _rod_id_of(ctx.player.get("held_item")) == "ice_rod" and ice_sound != "" and not ice_muted:
+		ctx.sound(ice_sound)      # a looping sound: ItemForge stops it when the rod is put away
 
 func _on_reset_hover(on, rid):
 	ui[rid]["reset_hover"] = on
@@ -640,20 +676,21 @@ func _draw_reset(rid):
 	reset_button.draw_string(font, Vector2.ZERO, txt, Color(1, 1, 1))
 	reset_button.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
-var speaker_hover = false
-func _on_speaker_hover(on):
-	speaker_hover = on
-	speaker.update()
+func _on_speaker_hover(on, rid = "lightning_rod"):
+	speaker_hovers[rid] = on
+	speakers[rid].update()
 
-func _on_speaker_input(event):
+func _on_speaker_input(event, rid = "lightning_rod"):
 	if event is InputEventMouseButton and event.button_index == BUTTON_LEFT and not event.pressed:
-		_toggle_sound()
-		speaker.accept_event()
+		_toggle_sound(rid)
+		speakers[rid].accept_event()
 
 # A small speaker, drawn around the middle of its button; crossed out with a red slash while the sound is muted.
-func _draw_speaker():
+func _draw_speaker(rid = "lightning_rod"):
+	var speaker = speakers[rid]
+	var muted = _is_muted(rid)
 	var c = Color(1, 1, 1, 0.95) if not muted else Color(1, 1, 1, 0.6)
-	if speaker_hover:
+	if speaker_hovers.get(rid, false):
 		speaker.draw_style_box(_glass(Color(0.3, 1.0, 1.0, 0.30), Color(0.8, 1.0, 1.0, 0.8), 8, 0), Rect2(Vector2(), speaker.rect_size))
 	else:
 		speaker.draw_style_box(_glass(Color(0.2, 0.9, 0.95, 0.16), Color(0.55, 1.0, 1.0, 0.5), 8, 0), Rect2(Vector2(), speaker.rect_size))
@@ -953,7 +990,7 @@ func _save_config():
 			colors[d["id"]] = ui[d["id"]]["value"]
 			customs[d["id"]] = ui[d["id"]]["custom"]
 		# "color" is the Lightning Rod's slider, as in versions before 2.5 (so an older copy still reads it)
-		file.store_string(to_json({"x": button.rect_position.x, "y": button.rect_position.y, "color": ui["lightning_rod"]["value"], "colors": colors, "custom": customs, "rgb": rgbs, "muted": muted}))
+		file.store_string(to_json({"x": button.rect_position.x, "y": button.rect_position.y, "color": ui["lightning_rod"]["value"], "colors": colors, "custom": customs, "rgb": rgbs, "muted": muted, "ice_muted": ice_muted}))
 		file.close()
 
 func _load_config():
@@ -981,7 +1018,10 @@ func _load_config():
 			ui[rid]["rgb"] = bool(rgbs[rid])
 		_apply_color(rid)
 	muted = bool(data.get("muted", false))
-	speaker.update()
+	ice_muted = bool(data.get("ice_muted", false))
+	for k in speakers.keys():
+		speakers[k].update()
+	_apply_sound()
 
 
 # One row of the shop: [speaker (first rod only)] [swatch] [name] [price] [Buy], and under it the color slider with its
@@ -993,19 +1033,22 @@ func _build_row(column, d):
 	var row = HBoxContainer.new()
 	row.add_constant_override("separation", 8)
 	column.add_child(row)
-	if rid == "lightning_rod":
+	if rid == "lightning_rod" or rid == "ice_rod":
 		# a plain Control, not a Button: a Button is never smaller than one line of text, which made it tall and narrow
-		speaker = Control.new()
+		var speaker = Control.new()
 		speaker.rect_min_size = Vector2(28, 28)
 		speaker.mouse_filter = Control.MOUSE_FILTER_STOP
 		speaker.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		speaker.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		speaker.hint_tooltip = "Sound on / off"
-		speaker.connect("gui_input", self, "_on_speaker_input")
-		speaker.connect("mouse_entered", self, "_on_speaker_hover", [true])
-		speaker.connect("mouse_exited", self, "_on_speaker_hover", [false])
-		speaker.connect("draw", self, "_draw_speaker")
+		speaker.hint_tooltip = "Thunder on / off" if rid == "lightning_rod" else "Ice cracking on / off"
+		speaker.connect("gui_input", self, "_on_speaker_input", [rid])
+		speaker.connect("mouse_entered", self, "_on_speaker_hover", [true, rid])
+		speaker.connect("mouse_exited", self, "_on_speaker_hover", [false, rid])
+		speaker.connect("draw", self, "_draw_speaker", [rid])
 		row.add_child(speaker)
+		speakers[rid] = speaker
+		if rid == "lightning_rod":
+			self.speaker = speaker
 	else:
 		var gap = Control.new()                       # keeps the swatches in line (this rod has no sound button)
 		gap.rect_min_size = Vector2(28, 28)

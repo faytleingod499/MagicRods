@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.9.0
+- The Ice Rod now makes a quiet, constant sound of deep ice cracking while you hold it (other players with the mod hear it too, fading with distance). A new speaker button next to the Ice Rod in the Magic Rods menu turns it off for you.
+- Now needs ItemForge 0.7.0 (looping sounds).
+
 ## 2.8.5
 - Ice Rod platforms on water are raised half a meter, to the same height the Caster's Rod float puts your feet, so they sit on top of the water instead of under it.
 
