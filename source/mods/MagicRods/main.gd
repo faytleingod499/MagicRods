@@ -30,7 +30,7 @@ extends Node
 #  - Price: price (1,000,000 each), taken from PlayerData.money.
 #  - Powers (speed, jump, fishing boosts, ice platforms, hover, blink, portals): powers.gd, a child node of this one.
 
-const VERSION = "2.9.0"
+const VERSION = "2.9.1"
 const ID = "MagicRods"                       # our mod id, also the first half of every item id ("MagicRods.storm_rod")
 const PREFIX = "[MagicRods] "
 const FX_NAME = "MagicRodFx"
@@ -161,7 +161,12 @@ func _register_rods():
 	# the crack: a short, loud-ish thunder snap (registered as a game sound so every player's sound manager has it)
 	crack_sound = Forge.register_sound(ID, "crack", "mod://crack.ogg", {"volume_db": -4.0, "unit_size": 4.0, "max_distance": 45.0})
 	# the Ice Rod's constant cracking: quiet, close, repeats while the rod is out (ItemForge >= 0.7.0)
-	ice_sound = Forge.register_sound(ID, "ice_ambience", "mod://ice_ambience.ogg", {"volume_db": -8.0, "unit_size": 2.5, "max_distance": 22.0, "loop": true})
+	# the stream is marked as looping here too, so it loops even with an ItemForge that ignores the "loop" option
+	var ice_stream = load("res://mods/MagicRods/ice_ambience.ogg")
+	if ice_stream != null:
+		ice_stream = ice_stream.duplicate()
+		ice_stream.loop = true
+		ice_sound = Forge.register_sound(ID, "ice_ambience", ice_stream, {"volume_db": -8.0, "unit_size": 2.5, "max_distance": 22.0, "loop": true})
 	for d in RODS:
 		Lure.add_content(ID, d["id"], "mod://" + d["id"] + ".tres", [])
 		# no look is given here: the effects are ours (lightning_fx.gd, ice_fx.gd). ItemForge needs to know the rod exists
@@ -343,6 +348,7 @@ func _scan():
 	var cam = get_viewport().get_camera() if get_viewport() else null
 	var cam_pos = cam.global_transform.origin if cam else Vector3.ZERO
 	_clean_old_rods()
+	_apply_sound()
 	all_players = get_tree().get_nodes_in_group("player")
 	var wanted = []            # [distance, player, rod, existing fx] for rods that should have lightning
 	for p in get_tree().get_nodes_in_group("player"):
@@ -632,10 +638,12 @@ func _apply_sound():
 		var a = sm.get_node_or_null(ice_sound) if sm != null else null
 		if a == null:
 			continue
-		if ice_muted:
-			a.stop()
-		elif _rod_id_of(p.get("held_item")) == "ice_rod" and not a.playing:
-			a.play()
+		var holding = _rod_id_of(p.get("held_item")) == "ice_rod" and bool(p.get("in_zone")) and p.visible
+		if ice_muted or not holding:
+			if a.playing:
+				a.stop()
+		elif not a.playing:
+			a.play()          # keeps it going if anything stopped it (also runs from the scan, 4 times a second)
 
 # ItemForge hook (runs on every player's game, for every player who takes out one of our rods; effects stay local).
 func _on_equip(ctx):

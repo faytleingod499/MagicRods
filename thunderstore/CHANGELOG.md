@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.9.1
+- Fixed the Ice Rod's cracking sound playing only once instead of looping. It is now marked as looping by MagicRods itself, and it starts again by itself if anything stops it while the rod is out.
+
 ## 2.9.0
 - The Ice Rod now makes a quiet, constant sound of deep ice cracking while you hold it (other players with the mod hear it too, fading with distance). A new speaker button next to the Ice Rod in the Magic Rods menu turns it off for you.
 - Now needs ItemForge 0.7.0 (looping sounds).
