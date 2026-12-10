@@ -21,6 +21,7 @@ extends Node
 #    game's own rain share, rare fish weighted 3x) and puts the originals back when you put the rod away.
 #  - No belly flop: with any of our rods held, the game's belly flop after a high fall is cancelled on landing.
 #  - Movement: this node runs right after the player's own movement every physics frame (process_priority 50).
+#  - Player size: the game scales the player node (player_scale, size mods); feet(p) and the hover lift scale with it.
 #  - Hover: the player's collision capsule is moved down HOVER_HEIGHT while the Caster's Rod is held, so the body floats
 #    above whatever you stand on (other players see it too, they get your position).
 #  - Water: the game's drowning box (an Area in group "water") is not level with the water you see, and the water you see
@@ -316,7 +317,12 @@ func _platform_check(p, on):
 		was_rising = false
 
 func feet(p):
-	return FEET + (HOVER_HEIGHT if shape_shifted else 0.0)
+	# the game scales the whole player node with its size (player_scale), so the feet are nearer for small players
+	return (FEET + (HOVER_HEIGHT if shape_shifted else 0.0)) * size_of(p)
+
+func size_of(p):
+	var s = p.global_transform.basis.y.length() if p != null and is_instance_valid(p) else 1.0
+	return s if s > 0.01 else 1.0
 
 # A platform of yours: made here and sent to the others.
 func _own_platform(p, at, size):
@@ -440,7 +446,7 @@ func _shift_shape(p, on):
 	if on:
 		shape_home = cs.translation
 		cs.translation = shape_home - Vector3(0, HOVER_HEIGHT, 0)
-		p.global_transform.origin += Vector3(0, HOVER_HEIGHT, 0)
+		p.global_transform.origin += Vector3(0, HOVER_HEIGHT * size_of(p), 0)
 	else:
 		cs.translation = shape_home
 	shape_shifted = on

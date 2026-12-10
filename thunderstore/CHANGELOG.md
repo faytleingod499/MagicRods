@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.9.3
+- Fixed small (or big) characters bouncing over water with the Caster's Rod: the powers now take your character's size into account (also for the Ice Rod's platforms and the portals).
+
 ## 2.9.2
 - The Caster's Rod portals now open with a deep bass burst and a short dark echo, heard from where the portal appears. Other players with the mod hear it too.
 
