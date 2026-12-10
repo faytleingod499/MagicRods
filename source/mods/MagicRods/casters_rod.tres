@@ -7,7 +7,7 @@
 [resource]
 script = ExtResource( 2 )
 item_name = "Caster's Rod"
-item_description = "A jet-black rod with runes and turning magic circles. While held: 2x reel speed and catch rate, +50 rod power, float half a meter up (also over water), jump in the air to blink forward, double right-click and hold to aim, let go to open a portal (two link up). Click its name in the Magic Rods menu to change the color of the magic."
+item_description = "A jet-black rod with runes and turning magic circles. An endgame rod. While held: 2x reel speed and catch rate, +50 rod power, float half a meter up (also over water), jump in the air to blink forward, double right-click and hold to aim, let go to open a portal (two link up). Click its name in the Magic Rods menu to change the color of the magic."
 catch_blurb = ""
 item_is_hidden = false
 icon = ExtResource( 1 )

@@ -7,7 +7,7 @@
 [resource]
 script = ExtResource( 2 )
 item_name = "Ice Rod"
-item_description = "A clear rod of ice that breathes cold fog. While held: rain fish without rain, 3x rare fish, 25% more experience, 2x jump height, ice platforms at the top of each jump and over water (walk across it). Click its name in the Magic Rods menu to change its color."
+item_description = "A clear rod of ice that breathes cold fog. An endgame rod. While held: rain fish without rain, 3x rare fish, 25% more experience, 2x jump height, ice platforms at the top of each jump and over water (walk across it). Click its name in the Magic Rods menu to change its color."
 catch_blurb = ""
 item_is_hidden = false
 icon = ExtResource( 1 )

@@ -1,22 +1,48 @@
 # MagicRods
 
-Magic fishing rods for WEBFISHING.
+Three magic fishing rods for WEBFISHING, made as **endgame items**. Each one costs **$1,000,000** in game money, so they are something to save up for after you have done everything else. Once bought, each rod gives you strong powers and buffs **while you hold it**.
 
-* **Lightning Rod:** the rod and the fishing line are made of crackling, animated lightning, the reel glows and spins as you reel in a fish, and casting the line gives a flash and a rumble of thunder.
-* **Caster's Rod:** a jet-black rod covered in glowing runes that write themselves across it. Three small magic circles (with "Ethers Wolf Park" written in an Ancient Hylian style script, and a wolf, a raccoon and a panda face) turn slowly around it, each one the opposite way to the one before. Its fishing line is a line of glowing symbols too.
-* **Ice Rod:** a see-through, ice-blue rod with frosty glints. Little clouds of icy fog pour off it and sink toward the ground, the line and reel are icy too, and casting blows out a big puff of fog. While you hold it you hear a quiet, constant sound of deep ice cracking.
+Open the **Magic Rods** menu with the new fishing rod button to buy them.
 
-* A new button opens the **Magic Rods** menu, where each rod costs $1,000,000.
+## Lightning Rod
+The rod and the fishing line are made of crackling, animated lightning. The reel glows and spins as you reel in a fish, and casting gives a flash and a rumble of thunder.
 
-**Powers while you hold a rod:**
-* **Lightning Rod:** 3x reel speed and catch rate, 25% more experience, 10x running speed, 4x jump height.
-* **Ice Rod:** rain fish without rain, 3x rare fish, 25% more experience, 2x jump height, ice platforms at the top of every jump and when you step onto water, so you can walk across it (they melt 15 seconds after you leave them).
-* **Caster's Rod:** 2x reel speed and catch rate, +50 rod power, float half a meter up (also over water), jump in the air to blink forward, double right-click and hold to aim, let go to open a portal (two portals link up, the second in the inverse color) with a deep bass burst.
-* Other players with the mod see your platforms and portals, and can use them.
+**Powers and buffs while held:**
+* 3x reel speed
+* 3x catch rate
+* 25% more experience from fishing
+* 10x walking and running speed
+* 4x jump height
 
-* Click a rod's name to pick its color, from black through the rainbow to white (the Ice Rod starts out ice blue). The rod, the line and the reel all take the color.
+## Ice Rod
+A see-through, ice-blue rod with frosty glints. Little clouds of icy fog pour off it and sink to the ground, the line and reel are icy too, and casting blows out a big puff of fog. While you hold it you hear a quiet, constant sound of deep ice cracking.
+
+**Powers and buffs while held:**
+* Catch rain fish even when it isn't raining
+* 3x the chance of rare fish
+* 25% more experience from fishing
+* 2x jump height
+* An ice platform forms under you at the top of every jump, so you can climb up into the air
+* Ice forms under your feet when you step onto water, so you can walk across lakes and the ocean
+* Platforms melt 15 seconds after you leave them (the one you are standing on stays, and landing on a platform starts its time over)
+
+## Caster's Rod
+A jet-black rod covered in glowing runes that write themselves across it. Three small magic circles (with "Ethers Wolf Park" written in an Ancient Hylian style script, and a wolf, a raccoon and a panda face) turn slowly around it. Its fishing line is a line of glowing symbols.
+
+**Powers and buffs while held:**
+* 2x reel speed
+* 2x catch rate
+* +50 rod power
+* You float half a meter off the ground, over any surface, water included
+* Jump again in the air to blink forward (three times the distance of a slide)
+* Double right-click and hold to aim, let go to open a portal where you aim. Open a second one and the two link up: step in one, come out of the other. The portals take your rod's color (the second one in the inverse color) and open with a deep bass burst.
+
+## Also
+* Other players with the mod see your rods, colors, platforms and portals, can use your platforms and portals, and hear the sounds.
+* Players without the mod see you holding a normal rod.
+* No belly flop after a big fall while you hold a magic rod.
+* Click a rod's name in the menu to pick its color, from black through the rainbow to white. The rod, the line and the reel all take the color.
 * Press **RGB** under the slider and that rod's color slowly goes around the rainbow (click again, drag the slider or press Default color to stop).
-* Other players with the mod see your color. Players without it see you holding a normal rod.
 * Small speaker buttons mute the Lightning Rod's thunder and the Ice Rod's cracking (just for you).
 
 Needs **ItemForge** and **LureRefreshed**. This mod is also a worked example of what you can do with ItemForge: the effect code is commented and short enough to read.

@@ -1,6 +1,6 @@
 # MagicRods
 
-Magic rods for WEBFISHING (GDWeave mod, pure GDScript): a Lightning Rod (animated lightning rod and line, a glowing spinning reel, a thunder crack on casting), a Caster's Rod (a black rod with writing runes and turning magic circles) and an Ice Rod (a see-through ice-blue rod that pours icy fog), with a menu to buy them ($1,000,000 each) and pick their colors. Each rod gives powers while held (speed, jump, fishing boosts, ice platforms, hover, blink, portals). Built on [LureRefreshed](https://thunderstore.io/c/webfishing/p/TeamLure/LureRefreshed/) and [ItemForge](https://github.com/faytleingod499/ItemForge). It doubles as a worked example of rod effects with ItemForge.
+Magic rods for WEBFISHING (GDWeave mod, pure GDScript): a Lightning Rod (animated lightning rod and line, a glowing spinning reel, a thunder crack on casting), a Caster's Rod (a black rod with writing runes and turning magic circles) and an Ice Rod (a see-through ice-blue rod that pours icy fog), with a menu to buy them and pick their colors. They are endgame items: $1,000,000 each in game money. Each rod gives powers while held (speed, jump, fishing boosts, ice platforms, hover, blink, portals). Built on [LureRefreshed](https://thunderstore.io/c/webfishing/p/TeamLure/LureRefreshed/) and [ItemForge](https://github.com/faytleingod499/ItemForge). It doubles as a worked example of rod effects with ItemForge.
 
 The Thunderstore page text is in `thunderstore/README.md`.
 
