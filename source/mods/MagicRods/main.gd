@@ -30,7 +30,7 @@ extends Node
 #  - Price: price (1,000,000 each), taken from PlayerData.money.
 #  - Powers (speed, jump, fishing boosts, ice platforms, hover, blink, portals): powers.gd, a child node of this one.
 
-const VERSION = "3.0.0"
+const VERSION = "3.0.1"
 const ID = "MagicRods"                       # our mod id, also the first half of every item id ("MagicRods.storm_rod")
 const PREFIX = "[MagicRods] "
 const FX_NAME = "MagicRodFx"
@@ -181,15 +181,15 @@ func _register_rods():
 func _reel_for(rid):
 	if rid == "casters_rod":
 		# black metal with glowing rune-colored plates and knob
-		return {"parts": {"side": "out", "size": 1.0, "body": Color(0.02, 0.02, 0.03), "plates": Color(0.25, 0.6, 1.0), "plates_glow": true,
+		return {"parts": {"side": "under", "size": 1.0, "body": Color(0.02, 0.02, 0.03), "plates": Color(0.25, 0.6, 1.0), "plates_glow": true,
 			"handle": Color(0.02, 0.02, 0.03), "knob": Color(0.25, 0.6, 1.0), "glow": 1.4, "thread": Color(0.7, 0.85, 1.0),
 			"light": {"color": Color(0.25, 0.6, 1.0), "energy": 0.3, "range": 0.5}}}
 	if rid == "ice_rod":
 		# pale frosted metal with glowing ice plates and a glowing knob
-		return {"parts": {"side": "out", "size": 1.0, "body": Color(0.62, 0.78, 0.9), "plates": Color(0.62, 0.88, 1.0), "plates_glow": true,
+		return {"parts": {"side": "under", "size": 1.0, "body": Color(0.62, 0.78, 0.9), "plates": Color(0.62, 0.88, 1.0), "plates_glow": true,
 			"handle": Color(0.5, 0.68, 0.82), "knob": Color(0.62, 0.88, 1.0), "glow": 1.2, "thread": Color(0.85, 0.95, 1.0),
 			"light": {"color": Color(0.62, 0.88, 1.0), "energy": 0.3, "range": 0.5}}}
-	return {"parts": {"side": "out", "size": 1.0, "body": Color(0.16, 0.17, 0.2), "plates": Color(0.3, 0.75, 1.0), "plates_glow": true,
+	return {"parts": {"side": "under", "size": 1.0, "body": Color(0.16, 0.17, 0.2), "plates": Color(0.3, 0.75, 1.0), "plates_glow": true,
 		"handle": Color(0.1, 0.1, 0.12), "knob": Color(0.3, 0.75, 1.0), "glow": 1.5, "thread": Color(0.85, 0.9, 1.0),
 		"light": {"color": Color(0.3, 0.75, 1.0), "energy": 0.4, "range": 0.5}}}
 

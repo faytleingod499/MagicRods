@@ -1,6 +1,6 @@
 {
     "name": "MagicRods",
-    "version_number": "3.0.0",
+    "version_number": "3.0.1",
     "website_url": "https://github.com/faytleingod499/MagicRods",
     "description": "Three endgame magic rods ($1,000,000 each) with powers: the Lightning Rod (speed, jump, fast fishing), the Ice Rod (rare fish, ice platforms over water) and the Caster's Rod (hover, blink, portals). Pick their colors. Needs ItemForge. Coded with AI.",
     "dependencies": [
