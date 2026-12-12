@@ -1,5 +1,8 @@
 # Changelog
 
+## 3.1.10
+- Fire Rod: new wing beats: a deep, billowing rush of air, like a large dragon flapping its wings, with just a faint lick of flame.
+
 ## 3.1.9
 - Fire Rod: every flap of the dragon wings while you fly up now sounds a fiery wing beat (a soft whump of air with a quick roar of flame). Other players with the mod hear it too.
 
