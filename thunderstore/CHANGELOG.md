@@ -1,7 +1,7 @@
 # Changelog
 
 ## 3.1.6
-- Fire Rod: removed the deep rumble behind the crackling fire; now it is just the crackles and pops of burning wood.
+- Fire Rod: a new crackling fire sound: lots of tiny, bright snaps of burning wood in quick little clusters, with no rumble or wind behind them.
 
 ## 3.1.5
 - Fire Rod: removed the windy hiss behind the crackling fire; now it is just a deep, soft rumble and the crackles.
