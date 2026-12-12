@@ -1,8 +1,8 @@
 {
     "name": "MagicRods",
-    "version_number": "3.1.2",
+    "version_number": "3.1.3",
     "website_url": "https://github.com/faytleingod499/MagicRods",
-    "description": "Four endgame magic rods ($1,000,000 each) with powers: Lightning (speed, jump, fast fishing), Ice (rare fish, ice platforms), Caster's (hover, blink, portals) and Fire (dragon wings to fly). Pick their colors. Needs ItemForge. Coded with AI.",
+    "description": "Four endgame magic rods ($1,000,000 each) with powers: Lightning (speed, jump, fast fishing), Ice (rare fish, ice platforms), Caster's (hover, blink, portals) and Fire (dragon wings, bonus money). Pick their colors. Needs ItemForge. Coded with AI.",
     "dependencies": [
         "NotNet-GDWeave-2.0.14",
         "TeamLure-LureRefreshed-4.3.1",

@@ -12,7 +12,8 @@ extends Node
 #                second its inverse; walking into one brings you out of the other. A third portal moves the first, and so on.
 #  Fire Rod: jump and keep holding jump: fiery dragon wings sprout and you fly up (fast), upright. Let go and you glide
 #             slowly down lying flat (the game's belly-slide pose), steering as you like; hold jump again to climb. A quick
-#             double jump folds the wings and you fall.
+#             double jump folds the wings and you fall. Also +25% experience and extra money worth half of each fish
+#             you catch (paid when you catch it).
 #
 # How it hooks into the game without changing its scripts:
 #  - Speeds, jump height and the fishing multipliers are the player's own variables (walk_speed, jump_height,
@@ -45,7 +46,7 @@ const POWERS = {
 	"lightning_rod": {"speed": 10.0, "jump": 4.0, "reel": 3.0, "catch": 3.0, "xp": 1.25},
 	"ice_rod": {"jump": 2.0, "xp": 1.25, "rain": true, "rare": 3.0, "platform": true},
 	"casters_rod": {"reel": 2.0, "catch": 2.0, "power": 50, "hover": true, "blink": true, "portals": true},
-	"fire_rod": {"wings": true},
+	"fire_rod": {"wings": true, "xp": 1.25, "money": 0.5},
 }
 const POWER_TABLE = [1, 3, 10, 20, 35, 50, 70, 90, 125]   # the game's rod_damage per rod power level (player.gd)
 const FISH_TABLES = ["lake", "ocean", "deep", "prehistoric", "rain", "alien", "void"]
@@ -74,9 +75,9 @@ const BLOCK_MASK = 1 | 268435456                     # what stops a player (the 
 const MAX_MESSAGES = 60            # per player per 10 seconds; more is ignored
 const DOUBLE_CLICK_MS = 350
 const SPROUT_HOLD = 0.18           # seconds of holding jump in the air before the wings come out
-const FLY_UP = 9.0                 # m/s climbing while you hold jump
+const FLY_UP = 13.5                # m/s climbing while you hold jump
 const FLY_SPEED = 3.0              # x your walk / run speed while flying
-const GLIDE_SPEED = 2.2            # x your walk / run speed while gliding
+const GLIDE_SPEED = 4.4            # x your walk / run speed while gliding
 const GLIDE_FALL = 2.0             # m/s sinking while gliding
 const DOUBLE_TAP_MS = 320          # two jumps this close together fold the wings
 const WINGS_REFRESH = 3.0          # seconds between re-sending your wing state while they are out
@@ -126,6 +127,7 @@ var wings = {}                     # sender steam id -> [wings, player]
 var wings_send = 0.0
 var test_jump = null               # tests: true/false stands in for "jump is held"
 var test_tap = false               # tests: a jump press while gliding
+var fish_seen = -1                 # PlayerData.fish_caught when we last looked (the Fire Rod's money bonus)
 var glide_vec = Vector3.ZERO       # your speed over the ground while gliding (carried by the game's dive_vec)
 
 # Reads our actions out of the game's queue before the players' own code throws them away (it runs before the actors).
@@ -200,6 +202,7 @@ func step(p, delta):
 		me = p
 	var pw = powers_of(held_rod(p))
 	_fly(p, delta, pw.get("wings", false))
+	_fish_money(pw.get("money", 0.0))
 	var speed = pw.get("speed", 1.0) * fly_speed()
 	_scale(p, "walk_speed", speed)
 	_scale(p, "sprint_speed", speed)
@@ -676,6 +679,34 @@ func _sample(tex, uv):
 # Landing from a high fall makes the game drop you on your belly (diving), and you only get up by jumping again. With the
 # boosted jumps that happens every time, so with a MagicRods rod held the flop is taken back the moment you land. A belly
 # slide you start yourself in the air is not touched (diving was already on before you landed).
+# --- Fire Rod: money for each fish ---
+
+# The game counts every fish you catch (PlayerData.fish_caught, raised right after the fish goes into your inventory as
+# its newest entry). When the count goes up while the Fire Rod is held, you get share x the new fish's worth on top.
+func _fish_money(share):
+	var count = PlayerData.get("fish_caught")
+	if typeof(count) != TYPE_INT:
+		return
+	if fish_seen < 0 or count < fish_seen:
+		fish_seen = count
+		return
+	var added = count - fish_seen
+	fish_seen = count
+	if added <= 0 or share <= 0.0:
+		return
+	var inv = PlayerData.inventory
+	var total = 0
+	for i in range(max(0, inv.size() - added), inv.size()):
+		var it = inv[i]
+		if typeof(it) != TYPE_DICTIONARY or not Globals.item_data.has(it.get("id", "")):
+			continue
+		var worth = PlayerData._get_item_worth(it["ref"])
+		if typeof(worth) == TYPE_INT or typeof(worth) == TYPE_REAL:
+			total += int(ceil(float(worth) * share))
+	if total > 0:
+		PlayerData.money += total
+		PlayerData._send_notification("Your Fire Rod got you $" + str(total) + "!")
+
 # --- Fire Rod: dragon wings ---
 
 func fly_speed():
@@ -752,7 +783,7 @@ func _fly_physics(p):
 		var dir = Vector3(p.direction.x, 0, p.direction.z)
 		var top = GLIDE_SPEED * float(p.sprint_speed if p.sprinting else p.walk_speed)
 		var target = dir.normalized() * top if dir.length() > 0.01 else glide_vec
-		glide_vec = glide_vec.move_toward(target, 0.25)
+		glide_vec = glide_vec.move_toward(target, 0.5)          # 30 m/s² at 60 physics frames a second
 		p.diving = true
 		p.dive_vec = glide_vec
 		p.velocity = Vector3.ZERO

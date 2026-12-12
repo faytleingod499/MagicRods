@@ -7,7 +7,7 @@
 [resource]
 script = ExtResource( 2 )
 item_name = "Fire Rod"
-item_description = "A blazing rod of shifting red and orange fire. An endgame rod. While held: jump and keep holding jump to sprout fiery dragon wings and fly up, let go to glide down, double jump to fold the wings and fall. Click its name in the Magic Rods menu to change its color."
+item_description = "A blazing rod of shifting red and orange fire. An endgame rod. While held: 25% more experience, extra money worth half of each fish you catch; jump and keep holding jump to sprout fiery dragon wings and fly up, let go to glide down, double jump to fold the wings and fall. Click its name in the Magic Rods menu to change its color."
 catch_blurb = ""
 item_is_hidden = false
 icon = ExtResource( 1 )

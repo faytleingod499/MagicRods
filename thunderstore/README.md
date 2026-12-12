@@ -40,9 +40,11 @@ A jet-black rod covered in glowing runes that write themselves across it. Three 
 ## Fire Rod
 A vibrant rod of red and orange fire that keeps shifting and flowing. A line of licking flames burns along the top of the rod and the fishing line, and it lights up everything around you with a big, flickering glow. Casting blows a burst of fire out of the tip.
 
-**Powers while held:**
+**Powers and buffs while held:**
+* 25% more experience from fishing
+* Extra money worth half of each fish you catch, paid when you catch it
 * Jump and keep holding jump: fiery dragon wings sprout from your back and you fly up, fast (3x your running speed)
-* Let go of jump to glide slowly down lying flat with your wings spread, steering wherever you like (hold jump again to climb)
+* Let go of jump to glide down slowly lying flat with your wings spread, sweeping along fast (over 4x your running speed) and steering wherever you like (hold jump again to climb)
 * A quick double jump folds the wings and you drop
 * The wings burn with the same shifting fire as the rod, and while you glide a line of fire trails from each wing tip
 

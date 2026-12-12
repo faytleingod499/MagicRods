@@ -243,8 +243,8 @@ func _process(delta):
 	var size = global_transform.basis.y.length()
 	for i in range(pivots.size()):
 		var path = paths[i]
+		var tip = pivots[i].global_transform.xform(_flat(FINGERS[0], 1.0 if i == 0 else -1.0))
 		if mode == 2 and open > 0.6:
-			var tip = pivots[i].global_transform.xform(_flat(FINGERS[0], 1.0 if i == 0 else -1.0))
 			if path.empty() or path[path.size() - 1][0].distance_to(tip) > TRAIL_STEP * size:
 				path.append([tip, time])
 			else:
@@ -258,9 +258,10 @@ func _process(delta):
 				for _j in range(k - 1):
 					path.pop_front()
 				break
+		# the trail lies level with the tip, straight behind it (as you sink, the real path behind you is higher up)
 		var pts = []
 		for e in path:
-			pts.append(e[0])
+			pts.append(Vector3(e[0].x, tip.y, e[0].z))
 		var cam_pos = cam.global_transform.origin if cam != null else global_transform.origin + Vector3(0, 2, 4)
 		FIRE.draw_strip(trails[i], pts, TRAIL_FLAME * size, cam_pos, 0.08 * size)
 		bursts[i].global_transform = Transform(Basis(), pivots[i].global_transform.xform(Vector3(0.5 * SIZE * (1 if i == 0 else -1), 0, 0)))

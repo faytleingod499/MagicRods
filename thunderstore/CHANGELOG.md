@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.1.3
+- Fire Rod: now also gives 25% more experience and extra money worth half of each fish you catch (paid when you catch it).
+- Fire Rod: flying up is 50% faster and gliding twice as fast.
+- Fire Rod: the fire trails now lie level, straight behind the wing tips (they used to rise behind you as you sank).
+
 ## 3.1.2
 - Fire Rod: the dragon wings now have the same shifting red and orange fire as the rod, and while you glide a line of fire trails from each wing tip (instead of the flame puffs).
 
