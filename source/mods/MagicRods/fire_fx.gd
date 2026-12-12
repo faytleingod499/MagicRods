@@ -347,6 +347,8 @@ func _style_line(on):
 
 # Finds ItemForge's reel (it is made a moment after the rod appears) and gives its glowing parts the fire color.
 func _reel_effect():
+	if reel_mount != null and is_instance_valid(reel_mount) and not reel_mount.has_meta("magicrods_crank_flipped"):
+		load("res://mods/MagicRods/reel_side.gd").flip(reel_mount)      # the crank on the other side of the reel
 	if reel_mount == null or not is_instance_valid(reel_mount):
 		reel_mount = null
 		var main = rod.get_node_or_null("fishing_rod_main")

@@ -1,5 +1,8 @@
 # Changelog
 
+## 3.1.12
+- The reel handle on all four rods is now on the other side of the reel.
+
 ## 3.1.11
 - Fire Rod: the dragon wings now flap slowly and powerfully (one big stroke a second), and each stroke sounds a deep whoomp of air that builds up and cuts off, like a large dragon's wings.
 
