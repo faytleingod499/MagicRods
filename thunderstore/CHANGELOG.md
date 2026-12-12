@@ -1,5 +1,8 @@
 # Changelog
 
+## 3.1.7
+- Fire Rod: fixed the bonus money for caught fish not being paid. It now finds the fish you just caught even when an inventory mod sorts your inventory, and when your save stores the fish count as a decimal number.
+
 ## 3.1.6
 - Fire Rod: a new crackling fire sound: lots of tiny, bright snaps of burning wood in quick little clusters, with no rumble or wind behind them.
 

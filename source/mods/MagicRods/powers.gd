@@ -128,6 +128,8 @@ var wings_send = 0.0
 var test_jump = null               # tests: true/false stands in for "jump is held"
 var test_tap = false               # tests: a jump press while gliding
 var fish_seen = -1                 # PlayerData.fish_caught when we last looked (the Fire Rod's money bonus)
+var known_refs = {}                # inventory refs we have seen (a new ref after a catch = the fish just caught)
+var known_size = -1
 var glide_vec = Vector3.ZERO       # your speed over the ground while gliding (carried by the game's dive_vec)
 
 # Reads our actions out of the game's queue before the players' own code throws them away (it runs before the actors).
@@ -681,31 +683,47 @@ func _sample(tex, uv):
 # slide you start yourself in the air is not touched (diving was already on before you landed).
 # --- Fire Rod: money for each fish ---
 
-# The game counts every fish you catch (PlayerData.fish_caught, raised right after the fish goes into your inventory as
-# its newest entry). When the count goes up while the Fire Rod is held, you get share x the new fish's worth on top.
+# The game counts every fish you catch (PlayerData.fish_caught, raised right after the fish goes into your inventory).
+# When the count goes up while the Fire Rod is held, you get share x the new fish's worth on top. The new fish are found
+# by their refs (the inventory entries that were not there a moment ago), not by their place in the list: inventory
+# mods such as Inventory Tweaks sort the inventory, so the newest fish is not always the last entry (3.1.7 fix).
 func _fish_money(share):
 	var count = PlayerData.get("fish_caught")
-	if typeof(count) != TYPE_INT:
+	if typeof(count) != TYPE_INT and typeof(count) != TYPE_REAL:
 		return
+	count = int(count)                    # a save can hold it as a float
+	var inv = PlayerData.inventory
 	if fish_seen < 0 or count < fish_seen:
 		fish_seen = count
+		_remember_refs(inv)
 		return
-	var added = count - fish_seen
+	if count == fish_seen:
+		if inv.size() != known_size:
+			_remember_refs(inv)
+		return
 	fish_seen = count
-	if added <= 0 or share <= 0.0:
-		return
-	var inv = PlayerData.inventory
 	var total = 0
-	for i in range(max(0, inv.size() - added), inv.size()):
-		var it = inv[i]
-		if typeof(it) != TYPE_DICTIONARY or not Globals.item_data.has(it.get("id", "")):
-			continue
-		var worth = PlayerData._get_item_worth(it["ref"])
-		if typeof(worth) == TYPE_INT or typeof(worth) == TYPE_REAL:
-			total += int(ceil(float(worth) * share))
+	if share > 0.0:
+		for it in inv:
+			if typeof(it) != TYPE_DICTIONARY or known_refs.has(it.get("ref")):
+				continue
+			var id = str(it.get("id", ""))
+			if id == "luck_moneybag" or not Globals.item_data.has(id):
+				continue                      # the Lucky Lure's bonus coin bag is not a catch
+			var worth = PlayerData._get_item_worth(it["ref"])
+			if typeof(worth) == TYPE_INT or typeof(worth) == TYPE_REAL:
+				total += int(ceil(float(worth) * share))
+	_remember_refs(inv)
 	if total > 0:
 		PlayerData.money += total
 		PlayerData._send_notification("Your Fire Rod got you $" + str(total) + "!")
+
+func _remember_refs(inv):
+	known_refs = {}
+	for it in inv:
+		if typeof(it) == TYPE_DICTIONARY:
+			known_refs[it.get("ref")] = true
+	known_size = inv.size()
 
 # --- Fire Rod: dragon wings ---
 
