@@ -38,7 +38,7 @@ A jet-black rod covered in glowing runes that write themselves across it. Three 
 * Double right-click and hold to aim, let go to open a portal where you aim. Open a second one and the two link up: step in one, come out of the other. The portals take your rod's color (the second one in the inverse color) and open with a deep bass burst.
 
 ## Fire Rod
-A vibrant rod of red and orange fire that keeps shifting and flowing. A line of licking flames burns along the top of the rod and the fishing line, and it lights up everything around you with a big, flickering glow. Casting blows a burst of fire out of the tip. While you hold it you hear a low, crackling fireplace.
+A vibrant rod of red and orange fire that keeps shifting and flowing. A line of licking flames burns along the top of the rod and the fishing line, and it lights up everything around you with a big, flickering glow. Casting blows a burst of fire out of the tip. While you hold it you hear the soft crackle of a fireplace.
 
 **Powers and buffs while held:**
 * 25% more experience from fishing

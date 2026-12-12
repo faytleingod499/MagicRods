@@ -30,7 +30,7 @@ extends Node
 #  - Price: price (1,000,000 each), taken from PlayerData.money.
 #  - Powers (speed, jump, fishing boosts, ice platforms, hover, blink, portals): powers.gd, a child node of this one.
 
-const VERSION = "3.1.5"
+const VERSION = "3.1.6"
 const ID = "MagicRods"                       # our mod id, also the first half of every item id ("MagicRods.storm_rod")
 const PREFIX = "[MagicRods] "
 const FX_NAME = "MagicRodFx"
@@ -170,7 +170,7 @@ func _register_rods():
 	# the Ice Rod's constant cracking: quiet, close, repeats while the rod is out (ItemForge >= 0.7.0)
 	ice_sound = Forge.register_sound(ID, "ice_ambience", "mod://ice_ambience.ogg", {"volume_db": -8.0, "unit_size": 2.5, "max_distance": 22.0, "loop": true})
 	# the Fire Rod's low, crackling fireplace (tools/make_fire_sound.py): quiet and close, repeats while the rod is out
-	fire_sound = Forge.register_sound(ID, "fire_crackle", "mod://fire_crackle.ogg", {"volume_db": -9.0, "unit_size": 2.5, "max_distance": 20.0, "loop": true})
+	fire_sound = Forge.register_sound(ID, "fire_crackle", "mod://fire_crackle.ogg", {"volume_db": -13.0, "unit_size": 2.5, "max_distance": 20.0, "loop": true})
 	for d in RODS:
 		Lure.add_content(ID, d["id"], "mod://" + d["id"] + ".tres", [])
 		# no look is given here: the effects are ours (lightning_fx.gd, ice_fx.gd). ItemForge needs to know the rod exists

@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Fire Rod: a low, crackling fireplace loop (seamless).
-    python3 tools/make_fire_sound.py out.wav [seconds=20] [seed=3] [crackle=1.0] [whoosh=0.0]
-The shipped fire_crackle.ogg: python3 tools/make_fire_sound.py fire.wav 20 3 1.0 0.0, then
+    python3 tools/make_fire_sound.py out.wav [seconds=20] [seed=3] [crackle=1.0] [whoosh=0.0] [rumble=0.0]
+The shipped fire_crackle.ogg: python3 tools/make_fire_sound.py fire.wav 20 3 1.0 0.0 0.0, then
     ffmpeg -i fire.wav -ac 1 -c:a libvorbis -q:a 4 source/mods/MagicRods/fire_crackle.ogg
 
 Layers (all made from noise, nothing recorded):
-  - the bed: a deep, soft rumble (noise under ~140 Hz) whose loudness drifts slowly, like a fire breathing
+  - the bed: an optional deep, soft rumble (noise under ~140 Hz) whose loudness drifts slowly; off in the shipped sound
+    (the user: "theres still this really deep rumble in the background")
   - the flames: an optional dark whoosh (noise 150-900 Hz) flickering a few times a second; off in the shipped sound
     (the user heard it as "a fast wind noise in the background")
   - the crackles: short wood snaps (a few ms of filtered noise with a tiny body), mostly soft, now and then a louder pop,
@@ -21,6 +22,7 @@ D = float(sys.argv[2]) if len(sys.argv) > 2 else 20.0
 rng = np.random.default_rng(int(sys.argv[3]) if len(sys.argv) > 3 else 3)
 CRACKLE = float(sys.argv[4]) if len(sys.argv) > 4 else 1.0
 WHOOSH = float(sys.argv[5]) if len(sys.argv) > 5 else 0.0
+RUMBLE = float(sys.argv[6]) if len(sys.argv) > 6 else 0.0
 N = int(D * SR)
 
 def circ_filter(x, sos):
@@ -94,7 +96,7 @@ ir = signal.sosfilt(low(2500), ir)
 ir /= np.sqrt((ir ** 2).sum())
 wet = np.real(np.fft.ifft(np.fft.fft(cr) * np.fft.fft(ir, N)))
 
-x = 0.5 * bed + 0.32 * WHOOSH * fl + 0.45 * cr + 0.18 * wet / (np.max(np.abs(wet)) + 1e-9)
+x = 0.5 * RUMBLE * bed + 0.32 * WHOOSH * fl + 0.45 * cr + 0.18 * wet / (np.max(np.abs(wet)) + 1e-9)
 x = x / np.max(np.abs(x)) * 0.85
 wavfile.write(sys.argv[1], SR, (x * 32767).astype(np.int16))
 print("wrote", sys.argv[1], round(D, 1), "s")
