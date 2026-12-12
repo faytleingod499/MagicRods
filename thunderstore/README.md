@@ -44,7 +44,7 @@ A vibrant rod of red and orange fire that keeps shifting and flowing. A line of 
 * Jump and keep holding jump: fiery dragon wings sprout from your back and you fly up, fast (3x your running speed)
 * Let go of jump to glide slowly down lying flat with your wings spread, steering wherever you like (hold jump again to climb)
 * A quick double jump folds the wings and you drop
-* The wings leave a trail of fire behind you
+* The wings burn with the same shifting fire as the rod, and while you glide a line of fire trails from each wing tip
 
 ## Also
 * Other players with the mod see your rods, colors, wings, platforms and portals, can use your platforms and portals, and hear the sounds.

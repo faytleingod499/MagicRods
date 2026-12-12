@@ -1,5 +1,8 @@
 # Changelog
 
+## 3.1.2
+- Fire Rod: the dragon wings now have the same shifting red and orange fire as the rod, and while you glide a line of fire trails from each wing tip (instead of the flame puffs).
+
 ## 3.1.1
 - Fire Rod: the flames are now a continuous burning line of licking tongues along the top of the rod and the fishing line (instead of separate flame puffs).
 - Fire Rod: you now glide lying flat (like a belly slide) with the wings spread level; flying up stays upright.

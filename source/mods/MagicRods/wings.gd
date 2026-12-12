@@ -6,15 +6,14 @@ extends Spatial
 #  - Each wing is a bat-like membrane: an arm (shoulder, elbow, wrist) along the front edge and four long fingers spreading
 #    from the wrist, with the skin between the fingers pulled in (scalloped). The outline is a 2D polygon (u = out along the
 #    span, v = forward), cut into triangles by Geometry.triangulate_polygon and laid flat in the bone's x-z plane.
-#  - The skin has a fire shader: dark crimson at the body, the rod's color farther out, hot yellow streaks that flow out
-#    toward the tips, partly see-through. The finger bones are thin dark struts with glowing ember edges.
+#  - The skin wears the Fire Rod's own molten shader (fire_fx.gd FIRE_SHADER, drawn on both sides): shifting bands of deep
+#    red, the rod's color and hot yellow flowing out along the span. The finger bones are thin dark struts with ember edges.
 #  - The wing roots ride on the player's "torso" bone (a BoneAttachment), so they stay on the back in any pose, and scale
 #    with the player's size. Their angle comes from the player's facing instead (this node is top-level): the wings stay
 #    level whether the body is upright (flying up) or lying flat like a belly slide (gliding).
 #  - mode 0 = folded away (shrinks to nothing), 1 = flying (strong flaps), 2 = gliding (spread, a gentle sway).
-#  - Flames pour off the trailing edges (CPUParticles in world space, born on points laid along the edge every frame, so they
-#    stream behind you as you fly), and a burst of
-#    fire comes out when the wings sprout.
+#  - While gliding, each wing tip leaves a line of fire behind it (not while flying up: the flapping makes it zigzag): the last TRAIL_TIME seconds of the tip's path, drawn as the same
+#    burning strip as the rod's flames (fire_fx.gd draw_strip). A burst of fire comes out when the wings sprout.
 
 const FIRE = preload("res://mods/MagicRods/fire_fx.gd")
 const ROOT = Vector3(0.07, 0.30, -0.17)     # torso bone space: a little up the back, behind the body (the body faces +z)
@@ -32,7 +31,10 @@ const TAIL = Vector2(0.06, -0.36)           # where the skin meets the body at t
 const SCALLOP = 0.28                        # how far the skin between two fingers is pulled in toward the wrist
 const SIZE = 1.7                            # the outline above is multiplied by this (big wings: the head is big too)
 
-const MEMBRANE_SHADER = "shader_type spatial;\nrender_mode blend_mix, cull_disabled, depth_draw_alpha_prepass;\nuniform vec4 tint : hint_color = vec4(1.0, 0.42, 0.06, 1.0);\nuniform float heat = 1.0;\nfloat hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\nfloat noise(vec2 p) {\n\tvec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);\n\treturn mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);\n}\nfloat fbm(vec2 p) { float v = 0.0; float a = 0.5; for (int i = 0; i < 4; i++) { v += a * noise(p); p *= 2.07; a *= 0.5; } return v; }\nvoid fragment() {\n\tfloat u = UV.x;\n\tvec2 q = vec2(UV.x * 6.0 - TIME * 1.4, UV.y * 6.0);\n\tfloat n = fbm(q + vec2(fbm(q * 0.6 + TIME * 0.3) * 1.8, 0.0));\n\tvec3 deep = mix(tint.rgb, vec3(0.35, 0.0, 0.02), 0.75);\n\tvec3 hot = mix(tint.rgb, vec3(1.0, 0.92, 0.45), 0.7);\n\tvec3 col = mix(deep, tint.rgb, smoothstep(0.25, 0.95, u * 0.9 + n * 0.45));\n\tcol = mix(col, hot, smoothstep(0.62, 0.85, n) * (0.3 + 0.7 * u));\n\tALBEDO = col * 0.4;\n\tROUGHNESS = 0.7;\n\tEMISSION = col * heat * (0.25 + 1.3 * n) * (0.35 + 0.65 * u);\n\tALPHA = clamp(0.78 + 0.2 * n, 0.0, 0.97);\n}\n"
+const TRAIL_TIME = 0.4                      # seconds of flight path the tip fire trails behind
+const TRAIL_MAX = 3.0                       # meters at most (at player size 1)
+const TRAIL_FLAME = 0.22                    # meters tall at player size 1
+const TRAIL_STEP = 0.03                     # meters the tip must move before a new trail point
 
 var mode = 0
 var color = FIRE.DEFAULT_COLOR
@@ -43,9 +45,9 @@ var flap = 0.0
 var pivots = []                # [right, left] Spatials at the wing roots
 var skin_mat = null
 var strut_mat = null
-var trails = []                # one flame emitter per wing
+var trails = []                # one burning strip (ImmediateGeometry) per wing tip
+var paths = []                 # per tip: [[position, time], ...] oldest first
 var bursts = []
-var edges = []                 # per wing: the trailing edge points (local to the pivot), for the flames
 var holder = null              # the BoneAttachment we made (freed with us)
 var player = null
 
@@ -73,7 +75,10 @@ func remove():
 func _ready():
 	set_as_toplevel(true)
 	skin_mat = ShaderMaterial.new()
-	skin_mat.shader = FIRE.shared_shader(MEMBRANE_SHADER)
+	# both sides drawn, almost no lit color, no shine and no bright rim: on a big flat wing seen at a slant those washed the
+	# fire out to pale yellow
+	skin_mat.shader = FIRE.shared_shader(FIRE.FIRE_SHADER.replace("cull_back", "cull_disabled").replace("ALBEDO = col * 0.35;", "ALBEDO = col * 0.06;\n\tSPECULAR = 0.0;").replace(" + hot * fres * 0.8;", ";"))
+	skin_mat.set_shader_param("glow", 1.1)            # a big surface: less glow than the thin rod, or it washes out
 	strut_mat = SpatialMaterial.new()
 	strut_mat.albedo_color = Color(0.08, 0.03, 0.02)
 	strut_mat.roughness = 0.8
@@ -94,8 +99,14 @@ func _ready():
 		struts.cast_shadow = GeometryInstance.SHADOW_CASTING_SETTING_OFF
 		pivot.add_child(struts)
 		pivots.append(pivot)
-		edges.append(_trailing_edge(sgn))
-		trails.append(_flames(110, 0.5, 0.06, false))
+		var ig = ImmediateGeometry.new()
+		ig.material_override = FIRE.strip_material(31.0 if sgn > 0 else 47.0)
+		ig.cast_shadow = GeometryInstance.SHADOW_CASTING_SETTING_OFF
+		ig.set_as_toplevel(true)
+		add_child(ig)
+		ig.global_transform = Transform()
+		trails.append(ig)
+		paths.append([])
 		bursts.append(_flames(30, 0.7, 0.16, true))
 	set_color(color)
 	_pose()
@@ -107,9 +118,11 @@ func set_color(c):
 	painted = skin_mat != null
 	color = c
 	if skin_mat: skin_mat.set_shader_param("tint", c)
+	for ig in trails:
+		ig.material_override.set_shader_param("tint", c)
 	if strut_mat: strut_mat.emission = c.linear_interpolate(Color(0.5, 0.02, 0.0), 0.5) * 0.6
 	var ramp = FIRE.fire_ramp(c)
-	for e in trails + bursts:
+	for e in bursts:
 		e.color_ramp = ramp
 
 func set_mode(m):
@@ -151,7 +164,7 @@ func _skin_mesh(sgn):
 	for idx in tris:
 		var v = pts[idx]
 		st.add_normal(Vector3.UP)
-		st.add_uv(Vector2(v.x / span, (v.y + 0.6) / 1.1))
+		st.add_uv(Vector2((v.y + 0.6) / 1.1, v.x / span))       # the molten bands flow along UV.y: out along the span
 		st.add_vertex(_flat(v, sgn))
 	return st.commit()
 
@@ -178,13 +191,6 @@ func _quad(st, a, b, c, d):
 	for v in [a, b, c, a, c, d]:
 		st.add_normal(Vector3.UP)
 		st.add_vertex(v)
-
-func _trailing_edge(sgn):
-	var pts = _outline()
-	var out = []
-	for i in range(3, pts.size()):                 # from the first finger tip round to the body: the trailing edge
-		out.append(_flat(pts[i], sgn))
-	return out
 
 func _flames(amount, life, size, one_shot):
 	var e = CPUParticles.new()
@@ -232,20 +238,31 @@ func _process(delta):
 	else:
 		flap = lerp(flap, 0.07 * sin(time * 1.6), min(1.0, delta * 6.0))
 	_pose()
-	# flames off the trailing edges while the wings are out (a new spot each frame)
+	# a line of fire trailing from each wing tip
+	var cam = get_viewport().get_camera() if get_viewport() != null else null
+	var size = global_transform.basis.y.length()
 	for i in range(pivots.size()):
-		var e = trails[i]
-		e.emitting = open > 0.6
-		if e.emitting:
-			var edge = edges[i]
-			var gt = pivots[i].global_transform
-			var start = gt.origin
-			e.global_transform = Transform(Basis(), start)
-			var pts = PoolVector3Array()
-			for k in range(edge.size() - 1):
-				for j in range(2):
-					pts.append(gt.xform(edge[k].linear_interpolate(edge[k + 1], (j + randf()) / 2.0)) - start)
-			e.emission_points = pts
+		var path = paths[i]
+		if mode == 2 and open > 0.6:
+			var tip = pivots[i].global_transform.xform(_flat(FINGERS[0], 1.0 if i == 0 else -1.0))
+			if path.empty() or path[path.size() - 1][0].distance_to(tip) > TRAIL_STEP * size:
+				path.append([tip, time])
+			else:
+				path[path.size() - 1] = [tip, path[path.size() - 1][1]]
+		while not path.empty() and (time - path[0][1] > TRAIL_TIME or open <= 0.6 or mode != 2):
+			path.pop_front()
+		var length = 0.0
+		for k in range(path.size() - 1, 0, -1):
+			length += path[k][0].distance_to(path[k - 1][0])
+			if length > TRAIL_MAX * size:
+				for _j in range(k - 1):
+					path.pop_front()
+				break
+		var pts = []
+		for e in path:
+			pts.append(e[0])
+		var cam_pos = cam.global_transform.origin if cam != null else global_transform.origin + Vector3(0, 2, 4)
+		FIRE.draw_strip(trails[i], pts, TRAIL_FLAME * size, cam_pos, 0.08 * size)
 		bursts[i].global_transform = Transform(Basis(), pivots[i].global_transform.xform(Vector3(0.5 * SIZE * (1 if i == 0 else -1), 0, 0)))
 
 # Position from the torso bone, angle from the player's facing (+z = forward, like the bone; level with the ground).
