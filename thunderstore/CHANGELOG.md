@@ -1,5 +1,8 @@
 # Changelog
 
+## 3.1.4
+- Fire Rod: a low, crackling fireplace sound plays while you hold it (other players with the mod hear it too, fading with distance). A new speaker button next to the Fire Rod in the Magic Rods menu turns it off for you.
+
 ## 3.1.3
 - Fire Rod: now also gives 25% more experience and extra money worth half of each fish you catch (paid when you catch it).
 - Fire Rod: flying up is 50% faster and gliding twice as fast.

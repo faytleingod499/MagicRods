@@ -38,7 +38,7 @@ A jet-black rod covered in glowing runes that write themselves across it. Three 
 * Double right-click and hold to aim, let go to open a portal where you aim. Open a second one and the two link up: step in one, come out of the other. The portals take your rod's color (the second one in the inverse color) and open with a deep bass burst.
 
 ## Fire Rod
-A vibrant rod of red and orange fire that keeps shifting and flowing. A line of licking flames burns along the top of the rod and the fishing line, and it lights up everything around you with a big, flickering glow. Casting blows a burst of fire out of the tip.
+A vibrant rod of red and orange fire that keeps shifting and flowing. A line of licking flames burns along the top of the rod and the fishing line, and it lights up everything around you with a big, flickering glow. Casting blows a burst of fire out of the tip. While you hold it you hear a low, crackling fireplace.
 
 **Powers and buffs while held:**
 * 25% more experience from fishing
@@ -54,7 +54,7 @@ A vibrant rod of red and orange fire that keeps shifting and flowing. A line of 
 * No belly flop after a big fall while you hold a magic rod.
 * Click a rod's name in the menu to pick its color, from black through the rainbow to white (the Fire Rod's flames mix your color with deep red and hot yellow). The rod, the line and the reel all take the color.
 * Press **RGB** under the slider and that rod's color slowly goes around the rainbow (click again, drag the slider or press Default color to stop).
-* Small speaker buttons mute the Lightning Rod's thunder and the Ice Rod's cracking (just for you).
+* Small speaker buttons mute the Lightning Rod's thunder, the Ice Rod's cracking and the Fire Rod's crackling fire (just for you).
 
 Needs **ItemForge** and **LureRefreshed**. This mod is also a worked example of what you can do with ItemForge: the effect code is commented and short enough to read.
 
