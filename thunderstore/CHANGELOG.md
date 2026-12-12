@@ -1,5 +1,8 @@
 # Changelog
 
+## 3.1.9
+- Fire Rod: every flap of the dragon wings while you fly up now sounds a fiery wing beat (a soft whump of air with a quick roar of flame). Other players with the mod hear it too.
+
 ## 3.1.8
 - Fire Rod: the bonus money for caught fish is now really paid. The game swaps the rod for the caught fish in your hand at the moment of the catch, so the rod no longer counted as held; it now remembers the rod you were fishing with.
 

@@ -818,6 +818,8 @@ func _set_fly_mode(p, mode):
 		my_wings = null
 		if mode > 0 or held_rod(p) == "fire_rod":
 			my_wings = WINGS.grow_on(p)
+			if my_wings != null and main != null:
+				my_wings.flap_sounds = main.flap_sounds
 	if my_wings != null:
 		my_wings.set_color(main._my_color("fire_rod") if main != null and main.has_method("_my_color") else WINGS.FIRE.DEFAULT_COLOR)
 		my_wings.set_mode(mode)
@@ -1289,6 +1291,7 @@ func handle(sender, action, params):
 					var w = WINGS.grow_on(msg_player)
 					if w == null:
 						return
+					w.flap_sounds = main.flap_sounds if main != null else []
 					pair = [w, msg_player]
 					wings[sender] = pair
 				pair[0].set_color(_color_of(params[1]))

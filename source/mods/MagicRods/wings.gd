@@ -50,6 +50,8 @@ var paths = []                 # per tip: [[position, time], ...] oldest first
 var bursts = []
 var holder = null              # the BoneAttachment we made (freed with us)
 var player = null
+var flap_sounds = []           # sound ids (main.gd); one is played at random on every downstroke while flying up
+var beats = 0                  # downstrokes so far in this flight
 
 # Hangs a new pair of wings on a player's torso bone. Returns the wings (or null without a body skeleton).
 static func grow_on(player):
@@ -135,6 +137,7 @@ func set_mode(m):
 			b.emitting = true
 	if m == 1 and mode != 1:
 		phase = 0.0
+		beats = 0
 	mode = m
 
 # ------------------------------------------------------------------------------------------------------------------
@@ -235,6 +238,11 @@ func _process(delta):
 	if mode == 1:
 		phase += delta * TAU * FLAP_HZ
 		flap = FLAP_ANGLE * sin(phase)
+		# a fiery wing beat at the top of each stroke, as the wings start to come down
+		var b = int(floor((phase - PI * 0.5) / TAU)) + 1
+		if b > beats:
+			beats = b
+			_beat_sound()
 	else:
 		flap = lerp(flap, 0.07 * sin(time * 1.6), min(1.0, delta * 6.0))
 	_pose()
@@ -265,6 +273,13 @@ func _process(delta):
 		var cam_pos = cam.global_transform.origin if cam != null else global_transform.origin + Vector3(0, 2, 4)
 		FIRE.draw_strip(trails[i], pts, TRAIL_FLAME * size, cam_pos, 0.08 * size)
 		bursts[i].global_transform = Transform(Basis(), pivots[i].global_transform.xform(Vector3(0.5 * SIZE * (1 if i == 0 else -1), 0, 0)))
+
+func _beat_sound():
+	if flap_sounds.empty() or player == null or not is_instance_valid(player) or not player.has_method("_play_sfx"):
+		return
+	if player.get_node_or_null("sound_manager") == null:
+		return
+	player._play_sfx(flap_sounds[randi() % flap_sounds.size()], global_transform.origin)
 
 # Position from the torso bone, angle from the player's facing (+z = forward, like the bone; level with the ground).
 func _follow():
