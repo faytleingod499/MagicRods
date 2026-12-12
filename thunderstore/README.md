@@ -38,11 +38,11 @@ A jet-black rod covered in glowing runes that write themselves across it. Three 
 * Double right-click and hold to aim, let go to open a portal where you aim. Open a second one and the two link up: step in one, come out of the other. The portals take your rod's color (the second one in the inverse color) and open with a deep bass burst.
 
 ## Fire Rod
-A vibrant rod of red and orange fire that keeps shifting and flowing. Flames pour off the rod and the fishing line, and it lights up everything around you with a big, flickering glow. Casting blows a burst of fire out of the tip.
+A vibrant rod of red and orange fire that keeps shifting and flowing. A line of licking flames burns along the top of the rod and the fishing line, and it lights up everything around you with a big, flickering glow. Casting blows a burst of fire out of the tip.
 
 **Powers while held:**
 * Jump and keep holding jump: fiery dragon wings sprout from your back and you fly up, fast (3x your running speed)
-* Let go of jump to glide slowly down, steering wherever you like (hold jump again to climb)
+* Let go of jump to glide slowly down lying flat with your wings spread, steering wherever you like (hold jump again to climb)
 * A quick double jump folds the wings and you drop
 * The wings leave a trail of fire behind you
 

@@ -6,10 +6,12 @@ extends Spatial
 #  1. The rod keeps its own shape and bones. Its mesh gets a "molten" shader (material_override on the skinned "Cylinder"
 #     mesh): bands of deep red, the rod's color and hot yellow that flow up the rod and keep shifting (moving noise along
 #     the rod's length, UV.y). It glows strongly (EMISSION), so the game's bloom gives it a halo.
-#  2. The flames are CPUParticles in world space (local_coords = false) with additive blending, so they brighten what is
-#     behind them like real fire. They are born on a list of points (EMISSION_SHAPE_POINTS) that we lay along the bent rod
-#     every frame, so they come off the whole rod at any frame rate; they rise (gravity up), shrink and fade from
-#     white-yellow through the rod's color to dark red.
+#  2. The flames are a burning strip along the top of the rod (and of the line): an ImmediateGeometry ribbon rebuilt every
+#     frame through points along the bent rod, standing up from it, with a fire shader that draws licking tongues of
+#     different heights (moving noise, cut off higher or lower along the length), hot yellow-white at the roots and the
+#     rod's color at the tips. Fire rises, so the strip stands straight up from the rod; looking along the rod (from
+#     behind you) that strip is seen edge-on, so a second strip turns around the rod to face the camera, and each strip
+#     fades by how much it faces you, so you always see one burning sheet.
 #  3. The fishing line gets the same molten material while it is out, and a second flame emitter jumps along its pieces.
 #  4. A big, flickering OmniLight (range 7 m) lights up everything around you.
 #  5. The reel is ItemForge's (see main.gd); this script gives its glowing parts the fire color every frame it changes.
@@ -21,7 +23,13 @@ const DEFAULT_COLOR = Color(1.0, 0.42, 0.06)       # a vibrant orange; the shade
 const SPINE_BONES = 4          # Bone.001 .. Bone.004; the hotspot is added as the last point
 const LIGHT_RANGE = 7.0
 const LIGHT_ENERGY = 1.3
-const POINTS = 24              # flame birth points along the rod (and along the line)
+const POINTS = 24              # strip points along the rod
+const ROD_FLAME = 0.3          # meters tall at player size 1 (the line's are a little lower)
+const LINE_FLAME = 0.18
+const TONGUE = 0.08            # meters of rod per unit of the flame pattern (how wide one tongue is)
+const ROD_SCALE = 0.042        # the game's rod scene scale at player size 1
+
+const STRIP_SHADER = "shader_type spatial;\nrender_mode blend_mix, unshaded, cull_disabled, depth_draw_never, shadows_disabled;\nuniform vec4 tint : hint_color = vec4(1.0, 0.42, 0.06, 1.0);\nuniform float speed = 1.0;\nuniform float seed = 0.0;\nfloat hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\nfloat noise(vec2 p) {\n\tvec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);\n\treturn mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);\n}\nfloat fbm(vec2 p) { float v = 0.0; float a = 0.5; for (int i = 0; i < 4; i++) { v += a * noise(p); p *= 2.07; a *= 0.5; } return v; }\nvoid fragment() {\n\tfloat t = TIME * speed;\n\tfloat y = UV.y;\n\tfloat x = UV.x + seed;\n\t// licking: sideways wobble that grows with height\n\tfloat wob = (fbm(vec2(x * 1.7, y * 2.5 - t * 3.0)) - 0.5) * 0.9 * y;\n\tfloat xd = x + wob;\n\t// tongue heights along the line: big slow swells and many narrow, quick tongues\n\tfloat big = noise(vec2(xd * 0.8 + t * 0.15, t * 0.35));\n\tfloat small = noise(vec2(xd * 4.2, t * 1.6));\n\tfloat h = 0.1 + 0.9 * clamp(big * 0.45 + pow(small, 2.2) * 1.0, 0.0, 1.0);\n\t// ragged detail flowing up\n\tfloat d = fbm(vec2(xd * 5.0, y * 4.0 - t * 4.5)) - 0.5;\n\tfloat f = h - y + d * 0.35 * (0.3 + y);\n\tfloat a = smoothstep(0.0, 0.05, f) * smoothstep(0.0, 0.07, y) * COLOR.a;\n\tfloat heat = clamp(f / max(h * 0.7, 0.05), 0.0, 1.0) * (1.0 - y * 0.5);\n\tvec3 deep = mix(tint.rgb, vec3(0.8, 0.08, 0.0), 0.55);\n\tvec3 hot = mix(tint.rgb, vec3(1.0, 0.97, 0.8), 0.85);\n\tvec3 col = mix(deep, tint.rgb, smoothstep(0.0, 0.25, heat));\n\tcol = mix(col, hot, smoothstep(0.55, 1.0, heat));\n\tALBEDO = col * 1.2;\n\tALPHA = clamp(a * (0.75 + 0.25 * heat), 0.0, 1.0);\n}\n"
 
 const FIRE_SHADER = "shader_type spatial;\nrender_mode blend_mix, cull_back;\nuniform vec4 tint : hint_color = vec4(1.0, 0.42, 0.06, 1.0);\nuniform float glow = 2.4;\nuniform float speed = 1.6;\nfloat hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\nfloat noise(vec2 p) {\n\tvec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);\n\treturn mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);\n}\nfloat fbm(vec2 p) { float v = 0.0; float a = 0.5; for (int i = 0; i < 4; i++) { v += a * noise(p); p *= 2.03; a *= 0.5; } return v; }\nvoid fragment() {\n\tvec2 q = vec2(UV.x * 5.0, UV.y * 34.0 - TIME * speed * 3.0);\n\tfloat warp = fbm(q * 0.7 + vec2(TIME * 0.4, 0.0));\n\tfloat n = fbm(q + vec2(warp * 2.2, -TIME * speed));\n\tvec3 deep = mix(tint.rgb, vec3(0.75, 0.03, 0.0), 0.65);\n\tvec3 hot = mix(tint.rgb, vec3(1.0, 0.93, 0.45), 0.7);\n\tvec3 col = mix(deep, tint.rgb, smoothstep(0.32, 0.58, n));\n\tcol = mix(col, hot, smoothstep(0.58, 0.8, n));\n\tfloat fres = pow(1.0 - clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0), 2.0);\n\tALBEDO = col * 0.35;\n\tROUGHNESS = 0.6;\n\tEMISSION = col * glow * (0.55 + 0.8 * n) + hot * fres * 0.8;\n}\n"
 
@@ -35,8 +43,10 @@ var color = DEFAULT_COLOR
 var hidden = []                # nodes we hid, shown again on detach
 var rod_mat = null
 var line_mat = null
-var flames = null
-var line_flames = null
+var rod_fire = null            # the burning strips (ImmediateGeometry)
+var line_fire = null
+var strip_mat = null
+var line_strip_mat = null
 var burst = null
 var light = null
 var reel_mount = null
@@ -63,8 +73,10 @@ func attach(the_rod, the_line = null):
 func _ready():
 	rod_mat = _fire_material(2.4)
 	line_mat = _fire_material(3.0)
-	flames = _flame_emitter(170, 0.55, 0.045)
-	line_flames = _flame_emitter(120, 0.45, 0.035)
+	strip_mat = strip_material(0.0)
+	line_strip_mat = strip_material(17.0)
+	rod_fire = _strip(strip_mat)
+	line_fire = _strip(line_strip_mat)
 	_make_burst()
 	light = OmniLight.new()
 	light.omni_range = LIGHT_RANGE
@@ -80,10 +92,11 @@ func set_color(c):
 	color = c
 	if rod_mat: rod_mat.set_shader_param("tint", c)
 	if line_mat: line_mat.set_shader_param("tint", c)
+	for m in [strip_mat, line_strip_mat]:
+		if m: m.set_shader_param("tint", c)
 	if light: light.light_color = c.linear_interpolate(Color(1.0, 0.8, 0.5), 0.25)
 	var ramp = fire_ramp(c)
-	for e in [flames, line_flames, burst]:
-		if e: e.color_ramp = ramp
+	if burst: burst.color_ramp = ramp
 
 # The cast: a burst of fire from the tip.
 func crack():
@@ -110,6 +123,61 @@ static func shared_shader(code):
 	s.code = code
 	Engine.set_meta(key, s)
 	return s
+
+static func strip_material(offset):
+	var m = ShaderMaterial.new()
+	m.shader = shared_shader(STRIP_SHADER)
+	m.set_shader_param("seed", offset)
+	return m
+
+func _strip(mat):
+	var ig = ImmediateGeometry.new()
+	ig.material_override = mat
+	ig.cast_shadow = GeometryInstance.SHADOW_CASTING_SETTING_OFF
+	ig.set_as_toplevel(true)
+	add_child(ig)
+	ig.global_transform = Transform()
+	return ig
+
+# Rebuilds a burning strip through pts (world space, in order): sheet A stands straight up from each point, sheet B turns
+# around the line to face the camera; each one's alpha (vertex COLOR.a) is how much it faces the camera, and both fade
+# out over the last bit at either end. UV.x counts tongues along the line (so the pattern does not stretch), UV.y 0..1 up.
+static func draw_strip(ig, pts, height, cam_pos, tongue):
+	ig.clear()
+	if pts.size() < 2 or height <= 0.0:
+		return
+	var total = 0.0
+	var dist = [0.0]
+	for i in range(1, pts.size()):
+		total += pts[i].distance_to(pts[i - 1])
+		dist.append(total)
+	if total < 0.01:
+		return
+	var fade = min(total * 0.12, height * 0.8)
+	for sheet in [0, 1]:
+		ig.begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
+		for i in range(pts.size()):
+			var p = pts[i]
+			var d = (pts[min(i + 1, pts.size() - 1)] - pts[max(i - 1, 0)]).normalized()
+			var view = (cam_pos - p).normalized()
+			var up = Vector3.UP
+			var face = abs(d.cross(up).normalized().dot(view))      # how much the standing sheet faces you
+			var w = smoothstep(0.15, 0.55, face)
+			if sheet == 1:
+				var cu = view.cross(d).cross(d) * -1.0                # around the line, toward the camera's "up"
+				up = (cu - d * cu.dot(d)).normalized()
+				if up.dot(Vector3.UP) < 0.0: up = -up
+				w = 1.0 - w
+			var end = clamp(min(dist[i], total - dist[i]) / max(fade, 0.001), 0.0, 1.0)
+			var a = w * end
+			var u = dist[i] / tongue
+			ig.set_color(Color(1, 1, 1, a))
+			ig.set_uv(Vector2(u, 0.0))
+			ig.add_vertex(p - up * height * 0.06)
+			ig.set_color(Color(1, 1, 1, a))
+			ig.set_uv(Vector2(u, 1.0))
+			ig.add_vertex(p + up * height)
+		ig.end()
 
 func _fire_material(glow):
 	var m = ShaderMaterial.new()
@@ -166,29 +234,6 @@ static func shrink_curve():
 	c.add_point(Vector2(0.25, 1.0))
 	c.add_point(Vector2(1.0, 0.15))
 	return c
-
-func _flame_emitter(amount, life, size):
-	var e = CPUParticles.new()
-	e.amount = amount
-	e.lifetime = life
-	e.lifetime_randomness = 0.4
-	e.local_coords = false
-	e.emitting = true
-	e.emission_shape = CPUParticles.EMISSION_SHAPE_POINTS
-	e.emission_points = PoolVector3Array([Vector3.ZERO])
-	e.direction = Vector3(0, 1, 0)
-	e.spread = 18.0
-	e.initial_velocity = 0.35
-	e.initial_velocity_random = 0.5
-	e.gravity = Vector3(0, 1.6, 0)
-	e.damping = 0.4
-	e.scale_amount = size
-	e.scale_amount_random = 0.5
-	e.scale_amount_curve = shrink_curve()
-	e.mesh = flame_mesh()
-	e.set_as_toplevel(true)
-	add_child(e)
-	return e
 
 func _make_burst():
 	burst = CPUParticles.new()
@@ -248,12 +293,14 @@ func _process(delta):
 	if cyl != null and is_instance_valid(cyl) and cyl.material_override != rod_mat:
 		cyl.material_override = rod_mat
 	var spine = _spine()
-	# the rod's flames: born anywhere along the rod but the handle
-	flames.global_transform = Transform(Basis(), spine[0])
-	var pts = PoolVector3Array()
-	for i in range(POINTS):
-		pts.append(_along(spine, 0.25 + 0.75 * (i + randf()) / POINTS) - spine[0])
-	flames.emission_points = pts
+	# the burning strip along the top of the rod (not over the handle), and embers rising off it
+	var size = skel.global_transform.basis.y.length() / ROD_SCALE
+	var cam = get_viewport().get_camera() if get_viewport() != null else null
+	var cam_pos = cam.global_transform.origin if cam != null else spine[0] + Vector3(0, 1, 3)
+	var line_pts = []
+	for i in range(POINTS + 1):
+		line_pts.append(_along(spine, 0.24 + 0.76 * float(i) / POINTS))
+	draw_strip(rod_fire, line_pts, ROD_FLAME * size, cam_pos, TONGUE * size)
 	burst.global_transform = Transform(Basis(), spine[spine.size() - 1])
 	# a big warm light that flickers like a fire
 	flicker = lerp(flicker, rand_range(-1.0, 1.0), 0.25)
@@ -269,8 +316,8 @@ func _style_line(on):
 	if line != null and is_instance_valid(line):
 		pts = line.get_node_or_null("points")
 		want = on and pts != null and line.active
-	if line_flames != null:
-		line_flames.emitting = want
+	if line_fire != null and not want:
+		line_fire.clear()
 	if pts == null:
 		return
 	var segs = []
@@ -283,17 +330,20 @@ func _style_line(on):
 				seg.material_override = line_mat
 		elif seg.material_override != null and seg.material_override.has_meta("magicrods_fire"):
 			seg.material_override = null
-	if want and segs.size() > 0 and line_flames != null:
-		# each rope piece starts at its own origin and ends where the next one starts (the last one at end_anchor)
+	if want and segs.size() > 0 and line_fire != null:
 		var start = segs[0].global_transform.origin
-		line_flames.global_transform = Transform(Basis(), start)
-		var births = PoolVector3Array()
+		# the burning strip: the rope's points, four per piece
+		var path = []
 		for i in range(segs.size()):
 			var a = segs[i].global_transform.origin
 			var b = segs[i + 1].global_transform.origin if i + 1 < segs.size() else line.end_anchor
-			for k in range(3):
-				births.append(a.linear_interpolate(b, (k + randf()) / 3.0) - start)
-		line_flames.emission_points = births
+			for k in range(4):
+				path.append(a.linear_interpolate(b, k / 4.0))
+		path.append(line.end_anchor)
+		var size = skel.global_transform.basis.y.length() / ROD_SCALE if skel != null and is_instance_valid(skel) else 1.0
+		var cam = get_viewport().get_camera() if get_viewport() != null else null
+		var cam_pos = cam.global_transform.origin if cam != null else start + Vector3(0, 1, 3)
+		draw_strip(line_fire, path, LINE_FLAME * size, cam_pos, TONGUE * size)
 
 # Finds ItemForge's reel (it is made a moment after the rod appears) and gives its glowing parts the fire color.
 func _reel_effect():

@@ -30,7 +30,7 @@ extends Node
 #  - Price: price (1,000,000 each), taken from PlayerData.money.
 #  - Powers (speed, jump, fishing boosts, ice platforms, hover, blink, portals): powers.gd, a child node of this one.
 
-const VERSION = "3.1.0"
+const VERSION = "3.1.1"
 const ID = "MagicRods"                       # our mod id, also the first half of every item id ("MagicRods.storm_rod")
 const PREFIX = "[MagicRods] "
 const FX_NAME = "MagicRodFx"
@@ -48,7 +48,7 @@ const POWER_TEXT = {
 	"lightning_rod": "While held: 3x reel speed and catch rate, +25% experience, 10x running speed, 4x jump height.",
 	"ice_rod": "While held: rain fish without rain, 3x rare fish, +25% experience, 2x jump height, ice platforms at the top of each jump and over water (they melt 15 s after you leave them).",
 	"casters_rod": "While held: 2x reel speed and catch rate, +50 rod power, float half a meter up (also over water), jump in the air to blink forward, double right-click and hold to aim, let go to open a portal (two link up).",
-	"fire_rod": "While held: jump and keep holding jump to sprout fiery dragon wings and fly up fast. Let go to glide down slowly, hold again to climb, double jump to fold the wings and fall.",
+	"fire_rod": "While held: jump and keep holding jump to sprout fiery dragon wings and fly up fast. Let go to glide down slowly lying flat, hold again to climb, double jump to fold the wings and fall.",
 }
 const CONFIG_PATH = "user://magic_rods.json"
 const POPUP_ID = "MAGICRODS"

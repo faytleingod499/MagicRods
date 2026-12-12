@@ -10,8 +10,9 @@ extends Node
 #                in the air blinks you forward (3x a belly slide) instead of the belly slide, and a double right-click
 #                shows a reticle: keep holding to aim, let go to open a portal there. The first is the rod's color, the
 #                second its inverse; walking into one brings you out of the other. A third portal moves the first, and so on.
-#  Fire Rod: jump and keep holding jump: fiery dragon wings sprout and you fly up (fast). Let go and you glide slowly
-#             down, steering as you like; hold jump again to climb. A quick double jump folds the wings and you fall.
+#  Fire Rod: jump and keep holding jump: fiery dragon wings sprout and you fly up (fast), upright. Let go and you glide
+#             slowly down lying flat (the game's belly-slide pose), steering as you like; hold jump again to climb. A quick
+#             double jump folds the wings and you fall.
 #
 # How it hooks into the game without changing its scripts:
 #  - Speeds, jump height and the fishing multipliers are the player's own variables (walk_speed, jump_height,
@@ -124,6 +125,8 @@ var my_wings = null                # the wings on your own player
 var wings = {}                     # sender steam id -> [wings, player]
 var wings_send = 0.0
 var test_jump = null               # tests: true/false stands in for "jump is held"
+var test_tap = false               # tests: a jump press while gliding
+var glide_vec = Vector3.ZERO       # your speed over the ground while gliding (carried by the game's dive_vec)
 
 # Reads our actions out of the game's queue before the players' own code throws them away (it runs before the actors).
 class MessageReader extends Node:
@@ -676,7 +679,17 @@ func _sample(tex, uv):
 # --- Fire Rod: dragon wings ---
 
 func fly_speed():
-	return FLY_SPEED if fly_mode == 1 else (GLIDE_SPEED if fly_mode == 2 else 1.0)
+	return FLY_SPEED if fly_mode == 1 else 1.0
+
+# A jump press while gliding. Gliding uses the game's belly-slide state (diving), and the game ignores jumps while diving,
+# so we read the key ourselves.
+func _glide_tap(p):
+	if test_tap:
+		test_tap = false
+		return true
+	if test_jump != null:
+		return false
+	return Input.is_action_just_pressed("move_jump") and not bool(p.get("busy"))
 
 func _jump_held(p):
 	if test_jump != null:
@@ -689,7 +702,9 @@ func _jump_held(p):
 func _fly(p, delta, on):
 	var mode = fly_mode
 	var tapped = false
-	if on and bool(p.diving) and not was_diving and not p.is_on_floor():
+	if fly_mode == 2:
+		tapped = _glide_tap(p)
+	elif on and bool(p.diving) and not was_diving and not p.is_on_floor():
 		# the game turned a jump in the air into a belly slide: take it back (with its little hop), it was a wing beat
 		p.diving = false
 		p.dive_vec = Vector3.ZERO
@@ -732,6 +747,15 @@ func _fly_physics(p):
 		if p.gravity_vec.y < -GLIDE_FALL:
 			p.gravity_vec.y = move_toward(float(p.gravity_vec.y), -GLIDE_FALL, 1.5)
 		p.snapped = false
+		# lying flat: the game's belly-slide pose (diving). Diving stops the game's own steering, so the speed over the
+		# ground is ours, carried in dive_vec (the game moves you by it and turns you to face it)
+		var dir = Vector3(p.direction.x, 0, p.direction.z)
+		var top = GLIDE_SPEED * float(p.sprint_speed if p.sprinting else p.walk_speed)
+		var target = dir.normalized() * top if dir.length() > 0.01 else glide_vec
+		glide_vec = glide_vec.move_toward(target, 0.25)
+		p.diving = true
+		p.dive_vec = glide_vec
+		p.velocity = Vector3.ZERO
 
 func _set_fly_mode(p, mode):
 	if my_wings == null or not is_instance_valid(my_wings) or my_wings.get_parent() == null or not is_instance_valid(my_wings.holder) or my_wings.holder.get_parent() == null:
@@ -742,6 +766,15 @@ func _set_fly_mode(p, mode):
 		my_wings.set_color(main._my_color("fire_rod") if main != null and main.has_method("_my_color") else WINGS.FIRE.DEFAULT_COLOR)
 		my_wings.set_mode(mode)
 	if mode != fly_mode:
+		if mode == 2:
+			glide_vec = Vector3(p.velocity.x, 0, p.velocity.z)          # keep your speed going into the glide
+		elif fly_mode == 2:
+			# out of the glide: stand up again, keep the speed (no belly slide on the ground)
+			p.diving = false
+			p.dive_vec = Vector3.ZERO
+			if not p.is_on_floor():
+				p.velocity = glide_vec
+			glide_vec = Vector3.ZERO
 		fly_mode = mode
 		_send_wings(p)
 

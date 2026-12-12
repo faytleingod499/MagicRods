@@ -8,8 +8,9 @@ extends Spatial
 #    span, v = forward), cut into triangles by Geometry.triangulate_polygon and laid flat in the bone's x-z plane.
 #  - The skin has a fire shader: dark crimson at the body, the rod's color farther out, hot yellow streaks that flow out
 #    toward the tips, partly see-through. The finger bones are thin dark struts with glowing ember edges.
-#  - The wings hang on the player's "torso" bone (a BoneAttachment), so they lean and turn with the body, and scale with the
-#    player's size.
+#  - The wing roots ride on the player's "torso" bone (a BoneAttachment), so they stay on the back in any pose, and scale
+#    with the player's size. Their angle comes from the player's facing instead (this node is top-level): the wings stay
+#    level whether the body is upright (flying up) or lying flat like a belly slide (gliding).
 #  - mode 0 = folded away (shrinks to nothing), 1 = flying (strong flaps), 2 = gliding (spread, a gentle sway).
 #  - Flames pour off the trailing edges (CPUParticles in world space, born on points laid along the edge every frame, so they
 #    stream behind you as you fly), and a burst of
@@ -46,6 +47,7 @@ var trails = []                # one flame emitter per wing
 var bursts = []
 var edges = []                 # per wing: the trailing edge points (local to the pivot), for the flames
 var holder = null              # the BoneAttachment we made (freed with us)
+var player = null
 
 # Hangs a new pair of wings on a player's torso bone. Returns the wings (or null without a body skeleton).
 static func grow_on(player):
@@ -58,6 +60,7 @@ static func grow_on(player):
 	skel.add_child(att)
 	var w = load("res://mods/MagicRods/wings.gd").new()
 	w.holder = att
+	w.player = player
 	att.add_child(w)
 	return w
 
@@ -68,6 +71,7 @@ func remove():
 		queue_free()
 
 func _ready():
+	set_as_toplevel(true)
 	skin_mat = ShaderMaterial.new()
 	skin_mat.shader = FIRE.shared_shader(MEMBRANE_SHADER)
 	strut_mat = SpatialMaterial.new()
@@ -217,6 +221,7 @@ func _flames(amount, life, size, one_shot):
 
 func _process(delta):
 	time += delta
+	_follow()
 	if mode > 0:
 		open = min(1.0, open + delta * GROW)
 	else:
@@ -242,6 +247,22 @@ func _process(delta):
 					pts.append(gt.xform(edge[k].linear_interpolate(edge[k + 1], (j + randf()) / 2.0)) - start)
 			e.emission_points = pts
 		bursts[i].global_transform = Transform(Basis(), pivots[i].global_transform.xform(Vector3(0.5 * SIZE * (1 if i == 0 else -1), 0, 0)))
+
+# Position from the torso bone, angle from the player's facing (+z = forward, like the bone; level with the ground).
+func _follow():
+	if holder == null or not is_instance_valid(holder) or not holder.is_inside_tree():
+		return
+	var bone = holder.global_transform
+	var ref = Basis(Vector3.UP, PI)
+	var s = 1.0
+	if player != null and is_instance_valid(player):
+		ref = Basis(Vector3.UP, player.global_transform.basis.get_euler().y + PI)
+		s = player.global_transform.basis.y.length()
+	global_transform = Transform(ref.scaled(Vector3.ONE * s), bone.origin)
+	var inv = global_transform.affine_inverse()
+	for i in range(pivots.size()):
+		var sgn = 1.0 if i == 0 else -1.0
+		pivots[i].translation = inv.xform(bone.xform(Vector3(ROOT.x * sgn, ROOT.y, ROOT.z)))
 
 func _pose():
 	var s = open * open * (3.0 - 2.0 * open)          # smoothstep
