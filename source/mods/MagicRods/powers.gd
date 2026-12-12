@@ -10,6 +10,8 @@ extends Node
 #                in the air blinks you forward (3x a belly slide) instead of the belly slide, and a double right-click
 #                shows a reticle: keep holding to aim, let go to open a portal there. The first is the rod's color, the
 #                second its inverse; walking into one brings you out of the other. A third portal moves the first, and so on.
+#  Fire Rod: jump and keep holding jump: fiery dragon wings sprout and you fly up (fast). Let go and you glide slowly
+#             down, steering as you like; hold jump again to climb. A quick double jump folds the wings and you fall.
 #
 # How it hooks into the game without changing its scripts:
 #  - Speeds, jump height and the fishing multipliers are the player's own variables (walk_speed, jump_height,
@@ -37,10 +39,12 @@ extends Node
 #    does not know (_mr_ice, _mr_portal, _mr_blink). The game drops those; the listener below reads them first on every
 #    player's game that has MagicRods. Players without the mod see nothing.
 
+const WINGS = preload("res://mods/MagicRods/wings.gd")
 const POWERS = {
 	"lightning_rod": {"speed": 10.0, "jump": 4.0, "reel": 3.0, "catch": 3.0, "xp": 1.25},
 	"ice_rod": {"jump": 2.0, "xp": 1.25, "rain": true, "rare": 3.0, "platform": true},
 	"casters_rod": {"reel": 2.0, "catch": 2.0, "power": 50, "hover": true, "blink": true, "portals": true},
+	"fire_rod": {"wings": true},
 }
 const POWER_TABLE = [1, 3, 10, 20, 35, 50, 70, 90, 125]   # the game's rod_damage per rod power level (player.gd)
 const FISH_TABLES = ["lake", "ocean", "deep", "prehistoric", "rain", "alien", "void"]
@@ -68,6 +72,13 @@ const AIM_MASK = 0x7FFFFFFF & ~FLOOR_LAYER & ~8     # everything but our floors 
 const BLOCK_MASK = 1 | 268435456                     # what stops a player (the player's own mask without our layer)
 const MAX_MESSAGES = 60            # per player per 10 seconds; more is ignored
 const DOUBLE_CLICK_MS = 350
+const SPROUT_HOLD = 0.18           # seconds of holding jump in the air before the wings come out
+const FLY_UP = 9.0                 # m/s climbing while you hold jump
+const FLY_SPEED = 3.0              # x your walk / run speed while flying
+const GLIDE_SPEED = 2.2            # x your walk / run speed while gliding
+const GLIDE_FALL = 2.0             # m/s sinking while gliding
+const DOUBLE_TAP_MS = 320          # two jumps this close together fold the wings
+const WINGS_REFRESH = 3.0          # seconds between re-sending your wing state while they are out
 
 var main                           # main.gd, for colors and which rod a player holds
 var me = null                      # the player we last adjusted
@@ -105,6 +116,14 @@ var noise_images = {}              # water noise texture -> its Image (locked), 
 var msg_player = null              # the player whose message is being handled (for sounds at their portals)
 var color_dirty = false            # your portals changed color since you last told the others
 var color_send = 0.0
+var fly_mode = 0                   # 0 no wings, 1 flying up, 2 gliding
+var air_hold = 0.0                 # seconds jump has been held while in the air
+var need_release = false           # after the wings fold on a double jump: let go of jump before they can come out again
+var last_tap = 0
+var my_wings = null                # the wings on your own player
+var wings = {}                     # sender steam id -> [wings, player]
+var wings_send = 0.0
+var test_jump = null               # tests: true/false stands in for "jump is held"
 
 # Reads our actions out of the game's queue before the players' own code throws them away (it runs before the actors).
 class MessageReader extends Node:
@@ -136,6 +155,9 @@ func _exit_tree():
 	for pair in portals.values():
 		for n in pair:
 			if n != null and is_instance_valid(n): n.queue_free()
+	for pair in wings.values():
+		if is_instance_valid(pair[0]): pair[0].remove()
+	if my_wings != null and is_instance_valid(my_wings): my_wings.remove()
 	if hover_body != null and is_instance_valid(hover_body): hover_body.queue_free()
 	if preview != null and is_instance_valid(preview): preview.queue_free()
 	portal_shader = null
@@ -174,10 +196,12 @@ func step(p, delta):
 		shape_shifted = false
 		me = p
 	var pw = powers_of(held_rod(p))
-	var speed = pw.get("speed", 1.0)
+	_fly(p, delta, pw.get("wings", false))
+	var speed = pw.get("speed", 1.0) * fly_speed()
 	_scale(p, "walk_speed", speed)
 	_scale(p, "sprint_speed", speed)
 	_scale(p, "accel", speed)
+	_fly_physics(p)
 	_scale(p, "jump_height", pw.get("jump", 1.0))
 	_scale(p, "catch_drink_boost", pw.get("catch", 1.0))
 	_scale(p, "catch_drink_reel", pw.get("reel", 1.0))
@@ -649,6 +673,83 @@ func _sample(tex, uv):
 # Landing from a high fall makes the game drop you on your belly (diving), and you only get up by jumping again. With the
 # boosted jumps that happens every time, so with a MagicRods rod held the flop is taken back the moment you land. A belly
 # slide you start yourself in the air is not touched (diving was already on before you landed).
+# --- Fire Rod: dragon wings ---
+
+func fly_speed():
+	return FLY_SPEED if fly_mode == 1 else (GLIDE_SPEED if fly_mode == 2 else 1.0)
+
+func _jump_held(p):
+	if test_jump != null:
+		return bool(test_jump)
+	if bool(p.get("busy")) or bool(p.get("sitting")) or bool(p.get("emote_locked")):
+		return false
+	return Input.is_action_pressed("move_jump")
+
+# Which wing state you are in. Runs right after the game moved you (so a jump in the air has just become a belly slide).
+func _fly(p, delta, on):
+	var mode = fly_mode
+	var tapped = false
+	if on and bool(p.diving) and not was_diving and not p.is_on_floor():
+		# the game turned a jump in the air into a belly slide: take it back (with its little hop), it was a wing beat
+		p.diving = false
+		p.dive_vec = Vector3.ZERO
+		p.gravity_vec.y -= float(p.jump_height) * 0.5 * float(p.get("dive_bonus") if p.get("dive_bonus") != null else 1.0)
+		tapped = true
+	var held = _jump_held(p)
+	if not on or p.is_on_floor():
+		mode = 0
+		air_hold = 0.0
+		need_release = false
+	else:
+		if tapped:
+			var now = OS.get_ticks_msec()
+			if mode > 0 and now - last_tap < DOUBLE_TAP_MS:
+				mode = 0                         # double jump: fold the wings and fall
+				need_release = true
+				last_tap = 0
+			else:
+				last_tap = now
+		if not held:
+			need_release = false
+		air_hold = air_hold + delta if held else 0.0
+		if mode == 0 and held and not need_release and air_hold >= SPROUT_HOLD:
+			mode = 1
+		elif mode == 1 and not held:
+			mode = 2
+		elif mode == 2 and held and not need_release and tapped:
+			mode = 1
+	_set_fly_mode(p, mode)
+	wings_send += delta
+	if fly_mode > 0 and wings_send >= WINGS_REFRESH:
+		_send_wings(p)
+
+# Vertical speed while flying or gliding (the game adds gravity each frame; we set it after it moved you).
+func _fly_physics(p):
+	if fly_mode == 1:
+		p.gravity_vec.y = move_toward(float(p.gravity_vec.y), FLY_UP, 1.2)
+		p.snapped = false
+	elif fly_mode == 2:
+		if p.gravity_vec.y < -GLIDE_FALL:
+			p.gravity_vec.y = move_toward(float(p.gravity_vec.y), -GLIDE_FALL, 1.5)
+		p.snapped = false
+
+func _set_fly_mode(p, mode):
+	if my_wings == null or not is_instance_valid(my_wings) or my_wings.get_parent() == null or not is_instance_valid(my_wings.holder) or my_wings.holder.get_parent() == null:
+		my_wings = null
+		if mode > 0 or held_rod(p) == "fire_rod":
+			my_wings = WINGS.grow_on(p)
+	if my_wings != null:
+		my_wings.set_color(main._my_color("fire_rod") if main != null and main.has_method("_my_color") else WINGS.FIRE.DEFAULT_COLOR)
+		my_wings.set_mode(mode)
+	if mode != fly_mode:
+		fly_mode = mode
+		_send_wings(p)
+
+func _send_wings(p):
+	wings_send = 0.0
+	var c = main._my_color("fire_rod") if main != null and main.has_method("_my_color") else WINGS.FIRE.DEFAULT_COLOR
+	_send(p, "_mr_wings", [fly_mode, c.to_html(false)])
+
 func _no_belly_flop(p):
 	if p.diving and not was_diving and p.is_on_floor():
 		p.diving = false
@@ -1004,6 +1105,14 @@ func _tidy_owners():
 			for n in portals[owner]:
 				if n != null and is_instance_valid(n): n.queue_free()
 			portals.erase(owner)
+	# other players' wings: gone with the player, folded when they put the Fire Rod away
+	for owner in wings.keys():
+		var pair = wings[owner]
+		if not is_instance_valid(pair[0]) or not is_instance_valid(pair[1]) or not here.has(owner):
+			if is_instance_valid(pair[0]): pair[0].remove()
+			wings.erase(owner)
+		elif held_rod(pair[1]) != "fire_rod":
+			pair[0].set_mode(0)
 
 # ---------------------------------------------------------------------------------------------------------------
 # Network
@@ -1083,6 +1192,18 @@ func handle(sender, action, params):
 				var n = set_portal(sender, params[0], params[1], params[2], _color_of(params[3]))
 				if n != before:
 					portal_sound(msg_player, params[1])          # a new portal, not a re-send or a color update
+		"_mr_wings":
+			if params.size() >= 2 and typeof(params[0]) == TYPE_INT and params[0] >= 0 and params[0] <= 2 and msg_player != null:
+				var pair = wings.get(sender)
+				if pair == null or not is_instance_valid(pair[0]) or pair[1] != msg_player:
+					if pair != null and is_instance_valid(pair[0]): pair[0].remove()
+					var w = WINGS.grow_on(msg_player)
+					if w == null:
+						return
+					pair = [w, msg_player]
+					wings[sender] = pair
+				pair[0].set_color(_color_of(params[1]))
+				pair[0].set_mode(params[0] if held_rod(msg_player) == "fire_rod" else 0)
 		"_mr_blink":
 			if params.size() >= 3 and _vec_ok(params[0]) and _vec_ok(params[1]) and params[0].distance_to(params[1]) < 40.0:
 				blink_fx(params[0], params[1], _color_of(params[2]))

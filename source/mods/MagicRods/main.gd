@@ -30,7 +30,7 @@ extends Node
 #  - Price: price (1,000,000 each), taken from PlayerData.money.
 #  - Powers (speed, jump, fishing boosts, ice platforms, hover, blink, portals): powers.gd, a child node of this one.
 
-const VERSION = "3.0.1"
+const VERSION = "3.1.0"
 const ID = "MagicRods"                       # our mod id, also the first half of every item id ("MagicRods.storm_rod")
 const PREFIX = "[MagicRods] "
 const FX_NAME = "MagicRodFx"
@@ -41,12 +41,14 @@ const RODS = [
 	{"id": "lightning_rod", "name": "Lightning Rod", "fx": "res://mods/MagicRods/lightning_fx.gd", "default_color": null, "wire": "_wire_lightning"},
 	{"id": "ice_rod", "name": "Ice Rod", "fx": "res://mods/MagicRods/ice_fx.gd", "default_color": Color(0.62, 0.88, 1.0), "wire": "_wire_ice"},
 	{"id": "casters_rod", "name": "Caster's Rod", "fx": "res://mods/MagicRods/caster_fx.gd", "default_color": Color(0.25, 0.6, 1.0), "wire": "_wire_caster"},
+	{"id": "fire_rod", "name": "Fire Rod", "fx": "res://mods/MagicRods/fire_fx.gd", "default_color": Color(1.0, 0.42, 0.06), "wire": "_wire_fire"},
 ]
 # What each rod does while you hold it (shown when you point at its name in the menu; the powers are in powers.gd).
 const POWER_TEXT = {
 	"lightning_rod": "While held: 3x reel speed and catch rate, +25% experience, 10x running speed, 4x jump height.",
 	"ice_rod": "While held: rain fish without rain, 3x rare fish, +25% experience, 2x jump height, ice platforms at the top of each jump and over water (they melt 15 s after you leave them).",
 	"casters_rod": "While held: 2x reel speed and catch rate, +50 rod power, float half a meter up (also over water), jump in the air to blink forward, double right-click and hold to aim, let go to open a portal (two link up).",
+	"fire_rod": "While held: jump and keep holding jump to sprout fiery dragon wings and fly up fast. Let go to glide down slowly, hold again to climb, double jump to fold the wings and fall.",
 }
 const CONFIG_PATH = "user://magic_rods.json"
 const POPUP_ID = "MAGICRODS"
@@ -184,6 +186,11 @@ func _reel_for(rid):
 		return {"parts": {"side": "under", "size": 1.0, "body": Color(0.02, 0.02, 0.03), "plates": Color(0.25, 0.6, 1.0), "plates_glow": true,
 			"handle": Color(0.02, 0.02, 0.03), "knob": Color(0.25, 0.6, 1.0), "glow": 1.4, "thread": Color(0.7, 0.85, 1.0),
 			"light": {"color": Color(0.25, 0.6, 1.0), "energy": 0.3, "range": 0.5}}}
+	if rid == "fire_rod":
+		# dark charred metal with glowing ember plates and knob
+		return {"parts": {"side": "under", "size": 1.0, "body": Color(0.1, 0.04, 0.03), "plates": Color(1.0, 0.42, 0.06), "plates_glow": true,
+			"handle": Color(0.12, 0.05, 0.03), "knob": Color(1.0, 0.42, 0.06), "glow": 1.8, "thread": Color(1.0, 0.7, 0.3),
+			"light": {"color": Color(1.0, 0.42, 0.06), "energy": 0.4, "range": 0.5}}}
 	if rid == "ice_rod":
 		# pale frosted metal with glowing ice plates and a glowing knob
 		return {"parts": {"side": "under", "size": 1.0, "body": Color(0.62, 0.78, 0.9), "plates": Color(0.62, 0.88, 1.0), "plates_glow": true,
@@ -198,6 +205,9 @@ func _wire_lightning():
 
 func _wire_ice():
 	return _my_color("ice_rod").to_html(false)
+
+func _wire_fire():
+	return _my_color("fire_rod").to_html(false)
 
 func _wire_caster():
 	return _my_color("casters_rod").to_html(false)

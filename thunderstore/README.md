@@ -1,6 +1,6 @@
 # MagicRods
 
-Three magic fishing rods for WEBFISHING, made as **endgame items**. Each one costs **$1,000,000** in game money, so they are something to save up for after you have done everything else. Once bought, each rod gives you strong powers and buffs **while you hold it**.
+Four magic fishing rods for WEBFISHING, made as **endgame items**. Each one costs **$1,000,000** in game money, so they are something to save up for after you have done everything else. Once bought, each rod gives you strong powers and buffs **while you hold it**.
 
 Open the **Magic Rods** menu with the new fishing rod button to buy them.
 
@@ -37,11 +37,20 @@ A jet-black rod covered in glowing runes that write themselves across it. Three 
 * Jump again in the air to blink forward (three times the distance of a slide)
 * Double right-click and hold to aim, let go to open a portal where you aim. Open a second one and the two link up: step in one, come out of the other. The portals take your rod's color (the second one in the inverse color) and open with a deep bass burst.
 
+## Fire Rod
+A vibrant rod of red and orange fire that keeps shifting and flowing. Flames pour off the rod and the fishing line, and it lights up everything around you with a big, flickering glow. Casting blows a burst of fire out of the tip.
+
+**Powers while held:**
+* Jump and keep holding jump: fiery dragon wings sprout from your back and you fly up, fast (3x your running speed)
+* Let go of jump to glide slowly down, steering wherever you like (hold jump again to climb)
+* A quick double jump folds the wings and you drop
+* The wings leave a trail of fire behind you
+
 ## Also
-* Other players with the mod see your rods, colors, platforms and portals, can use your platforms and portals, and hear the sounds.
+* Other players with the mod see your rods, colors, wings, platforms and portals, can use your platforms and portals, and hear the sounds.
 * Players without the mod see you holding a normal rod.
 * No belly flop after a big fall while you hold a magic rod.
-* Click a rod's name in the menu to pick its color, from black through the rainbow to white. The rod, the line and the reel all take the color.
+* Click a rod's name in the menu to pick its color, from black through the rainbow to white (the Fire Rod's flames mix your color with deep red and hot yellow). The rod, the line and the reel all take the color.
 * Press **RGB** under the slider and that rod's color slowly goes around the rainbow (click again, drag the slider or press Default color to stop).
 * Small speaker buttons mute the Lightning Rod's thunder and the Ice Rod's cracking (just for you).
 

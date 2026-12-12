@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.1.0
+- New: the **Fire Rod** ($1,000,000). A vibrant red and orange rod of shifting, flowing fire, with flames pouring off the rod and the fishing line and a big warm glow around you.
+- While you hold it: jump and keep holding jump to sprout fiery dragon wings and fly up, fast. Let go to glide slowly down, steering as you go; hold jump again to climb. A quick double jump folds the wings so you drop. Other players with the mod see your wings.
+
 ## 3.0.1
 - The reels now hang under the rods, like on the game's own rods (they were on the side).
 
