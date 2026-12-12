@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Fire Rod: a low, crackling fireplace loop (seamless).
-    python3 tools/make_fire_sound.py out.wav [seconds=20] [seed=3] [crackle=1.0]
-The shipped fire_crackle.ogg: python3 tools/make_fire_sound.py fire.wav 20 3 1.0, then
+    python3 tools/make_fire_sound.py out.wav [seconds=20] [seed=3] [crackle=1.0] [whoosh=0.0]
+The shipped fire_crackle.ogg: python3 tools/make_fire_sound.py fire.wav 20 3 1.0 0.0, then
     ffmpeg -i fire.wav -ac 1 -c:a libvorbis -q:a 4 source/mods/MagicRods/fire_crackle.ogg
 
 Layers (all made from noise, nothing recorded):
-  - the bed: a deep, soft rumble (brown-ish noise under ~250 Hz) whose loudness drifts slowly, like a fire breathing
-  - the flames: a quiet, dark whoosh (noise 150-900 Hz) flickering a few times a second
+  - the bed: a deep, soft rumble (noise under ~140 Hz) whose loudness drifts slowly, like a fire breathing
+  - the flames: an optional dark whoosh (noise 150-900 Hz) flickering a few times a second; off in the shipped sound
+    (the user heard it as "a fast wind noise in the background")
   - the crackles: short wood snaps (a few ms of filtered noise with a tiny body), mostly soft, now and then a louder pop,
     sometimes in quick little runs; kept warm (nothing bright above ~5 kHz) so the whole thing stays low
 Everything is placed on a circle (filters run over the loop three times, the middle copy kept; events wrap around), so
@@ -19,6 +20,7 @@ SR = 44100
 D = float(sys.argv[2]) if len(sys.argv) > 2 else 20.0
 rng = np.random.default_rng(int(sys.argv[3]) if len(sys.argv) > 3 else 3)
 CRACKLE = float(sys.argv[4]) if len(sys.argv) > 4 else 1.0
+WHOOSH = float(sys.argv[5]) if len(sys.argv) > 5 else 0.0
 N = int(D * SR)
 
 def circ_filter(x, sos):
@@ -46,10 +48,10 @@ def slow_env(rate_hz, depth, base):
     return np.clip(base + depth * e, 0.0, None)
 
 # the bed: deep rumble
-bed = circ_filter(rng.standard_normal(N), low(250, 3))
+bed = circ_filter(rng.standard_normal(N), low(140, 4))
 bed = circ_filter(bed, signal.butter(2, 35 / (SR / 2), "high", output="sos"))
 bed /= np.max(np.abs(bed)) + 1e-9
-bed *= slow_env(0.4, 0.35, 0.75)
+bed *= slow_env(0.25, 0.3, 0.75)
 
 # the flames: dark whoosh, flickering
 fl = circ_filter(rng.standard_normal(N), band(150, 900))
@@ -92,7 +94,7 @@ ir = signal.sosfilt(low(2500), ir)
 ir /= np.sqrt((ir ** 2).sum())
 wet = np.real(np.fft.ifft(np.fft.fft(cr) * np.fft.fft(ir, N)))
 
-x = 0.55 * bed + 0.32 * fl + 0.42 * cr + 0.18 * wet / (np.max(np.abs(wet)) + 1e-9)
+x = 0.5 * bed + 0.32 * WHOOSH * fl + 0.45 * cr + 0.18 * wet / (np.max(np.abs(wet)) + 1e-9)
 x = x / np.max(np.abs(x)) * 0.85
 wavfile.write(sys.argv[1], SR, (x * 32767).astype(np.int16))
 print("wrote", sys.argv[1], round(D, 1), "s")

@@ -1,5 +1,8 @@
 # Changelog
 
+## 3.1.5
+- Fire Rod: removed the windy hiss behind the crackling fire; now it is just a deep, soft rumble and the crackles.
+
 ## 3.1.4
 - Fire Rod: a low, crackling fireplace sound plays while you hold it (other players with the mod hear it too, fading with distance). A new speaker button next to the Fire Rod in the Magic Rods menu turns it off for you.
 
