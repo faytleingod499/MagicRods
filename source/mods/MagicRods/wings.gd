@@ -17,7 +17,7 @@ extends Spatial
 
 const FIRE = preload("res://mods/MagicRods/fire_fx.gd")
 const ROOT = Vector3(0.07, 0.30, -0.17)     # torso bone space: a little up the back, behind the body (the body faces +z)
-const FLAP_HZ = 3.0
+const FLAP_HZ = 1.0                         # one slow, big stroke a second, like a large dragon (3.1.11; was 3)
 const FLAP_ANGLE = 0.8                      # radians up and down from the middle while flying
 const GROW = 4.5                            # sprouting speed (1 / seconds)
 const FOLD = 3.5

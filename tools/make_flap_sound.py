@@ -1,82 +1,74 @@
 #!/usr/bin/env python3
-"""Fire Rod: one wing beat while flying up: a deep, billowing rush of air, like a large dragon's wing.
-    python3 tools/make_flap_sound.py out.wav [seed=1] [fire=0.25] [length=0.75]
+"""Fire Rod: one wing beat while flying up: a deep, billowing whoomp of air, like a large dragon's wing.
+Modeled on numbers measured from a dragon wing recording the user picked (nothing from it is used: only the timing,
+envelope and its 1/3-octave spectrum in tools/flap_ref_ltas.npy).
+    python3 tools/make_flap_sound.py out.wav [seed=1] [ltas=tools/flap_ref_ltas.npy] [fire=0.0]
 The shipped fire_flap_1/2/3.ogg: seeds 1, 2, 3 with the defaults, then
     ffmpeg -i flap.wav -ac 1 -c:a libvorbis -q:a 5 source/mods/MagicRods/fire_flap_<n>.ogg
-Three slightly different beats are picked at random, so a run of flaps doesn't sound like a machine.
 
-Layers (all synthesized):
-  - the rush: dark noise (a band that opens from ~120-400 Hz up to ~200-1100 Hz at the peak of the stroke and closes
-    again), swelling over ~0.15 s and dying away over ~0.4 s: the big push of air
-  - the billow: the rush's loudness ripples a few times (8-14 ripples a second, slowing down), like a huge sheet of
-    skin catching the air and flapping out
-  - the weight: a very soft low swell under it (~45-70 Hz), felt more than heard
-  - a faint lick of flame in the tail (low-level flame noise and two or three tiny crackles; `fire` sets how much)"""
+Measured from the reference (8 flaps, one every 1.01 s):
+  - each flap builds for ~0.17 s with two small swells on the way up (at -0.12 s and -0.05 s: 0.2 and 0.4 of the peak),
+    peaks, and falls off fast (~0.07 s to 10%), leaving a faint tail (~3-4% for ~0.3 s)
+  - it is very deep: ~70% of the energy (above 30 Hz) is in 30-80 Hz, the rest mostly 80-300 Hz; median ~51 Hz
+  - brighter air (centroid ~170-210 Hz) on the way up and in the tail, the deepest push right at the peak (~55 Hz)
+The beat is laid out with its peak at 0.22 s; the whole sound is 0.8 s."""
 import sys, numpy as np
 from scipy import signal
 from scipy.io import wavfile
 
 SR = 44100
 rng = np.random.default_rng(int(sys.argv[2]) if len(sys.argv) > 2 else 1)
-FIRE = float(sys.argv[3]) if len(sys.argv) > 3 else 0.25
-D = float(sys.argv[4]) if len(sys.argv) > 4 else 0.75
+LTAS = sys.argv[3] if len(sys.argv) > 3 else "tools/flap_ref_ltas.npy"
+FIRE = float(sys.argv[4]) if len(sys.argv) > 4 else 0.0
+D = 0.8
 N = int(D * SR)
 t = np.arange(N) / SR
+PEAK = 0.22 + rng.uniform(-0.01, 0.01)
 
-def swell(attack, decay, delay=0.0):
-    tt = np.maximum(t - delay, 0.0)
-    rise = np.sin(np.clip(tt / attack, 0, 1) * np.pi / 2) ** 2
-    e = rise * np.exp(-np.maximum(tt - attack, 0.0) / decay)
-    e[t < delay] = 0.0
-    return e
+def bump(center, width):
+    return np.exp(-((t - center) / width) ** 2)
 
-# the rush: a band-pass that opens and closes with the stroke (processed in short overlapping blocks)
-peak = rng.uniform(0.12, 0.18)
-openness = np.exp(-((t - peak) / 0.14) ** 2)                 # 0..1, widest at the peak of the stroke
-noise = rng.standard_normal(N + 4096)
-rush = np.zeros(N)
-win = 1024
-hop = 256
-w = np.hanning(win)
-norm = np.zeros(N)
-for i in range(0, N, hop):
-    o = openness[min(i + win // 2, N - 1)]
-    lo = 120 + 80 * o
-    hi = 400 + 700 * o
-    sos = signal.butter(2, [lo / (SR / 2), hi / (SR / 2)], "band", output="sos")
-    seg = signal.sosfilt(sos, noise[i:i + win + 2048])[2048:2048 + win]
-    n = min(win, N - i)
-    rush[i:i + n] += seg[:n] * w[:n]
-    norm[i:i + n] += w[:n]
-rush /= np.maximum(norm, 1e-3)
-rush /= np.max(np.abs(rush)) + 1e-9
+# loudness over the flap: two small swells on the way up, a big peak, a fast fall and a faint tail
+up = np.clip((t - (PEAK - 0.22)) / 0.22, 0, 1) ** 1.6
+rise = up * np.where(t <= PEAK, 1.0, 0.0)
+fall = np.exp(-np.maximum(t - PEAK, 0) / 0.016) * np.where(t > PEAK, 1.0, 0.0)
+tail = 0.04 * np.exp(-np.maximum(t - PEAK - 0.06, 0) / 0.25) * np.clip((t - PEAK) / 0.06, 0, 1)
+env = np.maximum(rise, fall) + tail
+env = np.maximum(env, 0.2 * bump(PEAK - 0.12, 0.018) + 0.41 * bump(PEAK - 0.05, 0.02))
 
-# the billow: ripples that slow down as the wing finishes its stroke
-rate = rng.uniform(10, 14) * np.exp(-t / 0.6) + 5
-ph = 2 * np.pi * np.cumsum(rate) / SR + rng.uniform(0, 6.28)
-billow = 1.0 - 0.35 * (0.5 + 0.5 * np.sin(ph)) * np.clip(t / 0.08, 0, 1)
-rush *= billow * swell(peak, rng.uniform(0.32, 0.42))
+# the push: deep noise (mostly 30-80 Hz) - strongest right at the peak
+deep = signal.sosfilt(signal.butter(3, [28 / (SR / 2), 95 / (SR / 2)], "band", output="sos"), rng.standard_normal(N + 8192))[8192:]
+deep /= np.max(np.abs(deep)) + 1e-9
+# the air: a brighter rush (80-450 Hz), more on the way up and in the tail than at the peak itself
+air = signal.sosfilt(signal.butter(2, [80 / (SR / 2), 450 / (SR / 2)], "band", output="sos"), rng.standard_normal(N + 8192))[8192:]
+air /= np.max(np.abs(air)) + 1e-9
+air_mix = 0.35 + 0.45 * (1 - bump(PEAK, 0.03))
+x = env * (deep + air_mix * air)
+if FIRE > 0:
+    fl = signal.sosfilt(signal.butter(2, [400 / (SR / 2), 2500 / (SR / 2)], "band", output="sos"), rng.standard_normal(N))
+    x += FIRE * 0.2 * fl / (np.max(np.abs(fl)) + 1e-9) * bump(PEAK + 0.1, 0.08)
 
-# the weight: a very soft low swell
-f0 = rng.uniform(45, 70)
-weight = np.sin(2 * np.pi * f0 * t + rng.uniform(0, 6.28)) * swell(peak * 0.9, 0.18)
+# match the reference's spectrum (above 30 Hz), as a smooth EQ curve
+try:
+    cent, ref = np.load(LTAS)
+    X = np.fft.rfft(x)
+    fr = np.fft.rfftfreq(N, 1 / SR)
+    P = np.abs(X) ** 2
+    mine = np.array([10 * np.log10(P[(fr >= c / 2 ** (1 / 6)) & (fr < c * 2 ** (1 / 6))].mean() + 1e-20) for c in cent])
+    use = (cent >= 31) & (cent <= 8000)
+    gain = np.clip(ref - mine, -24, 24)
+    gain -= np.median(gain[use])
+    gain[cent < 31] = gain[use][0]
+    gain[cent > 8000] = gain[use][-1]
+    g = np.interp(np.log(np.maximum(fr, 1.0)), np.log(cent), gain)
+    x = np.fft.irfft(X * 10 ** (g / 20), N)
+except FileNotFoundError:
+    print("no ltas file, skipping the EQ match")
 
-# a faint lick of flame in the tail
-flame = signal.sosfilt(signal.butter(2, [400 / (SR / 2), 2500 / (SR / 2)], "band", output="sos"), rng.standard_normal(N))
-flame = flame / (np.max(np.abs(flame)) + 1e-9) * swell(0.08, 0.2, peak)
-cr = np.zeros(N)
-for _ in range(rng.integers(2, 4)):
-    at = int(rng.uniform(peak, peak + 0.3) * SR)
-    k = int(0.003 * SR)
-    c = rng.standard_normal(k) * np.exp(-np.arange(k) / (0.0005 * SR)) * rng.uniform(0.4, 1.0)
-    cr[at:at + k] += c[:max(0, min(k, N - at))]
-cr = signal.sosfilt(signal.butter(2, [1500 / (SR / 2), 10000 / (SR / 2)], "band", output="sos"), cr)
-cr = cr / (np.max(np.abs(cr)) + 1e-9)
-
-x = 1.0 * rush + 0.25 * weight + FIRE * (0.35 * flame + 0.5 * cr)
-f = int(0.08 * SR)
+x = signal.sosfilt(signal.butter(2, 25 / (SR / 2), "high", output="sos"), x)
+f = int(0.05 * SR)
+x[:int(0.005 * SR)] *= np.linspace(0, 1, int(0.005 * SR))
 x[-f:] *= np.linspace(1, 0, f) ** 2
-x = signal.sosfilt(signal.butter(2, 30 / (SR / 2), "high", output="sos"), x)
 x = x / np.max(np.abs(x)) * 10 ** (-1 / 20)
 wavfile.write(sys.argv[1], SR, (x * 32767).astype(np.int16))
 print(sys.argv[1], "%.2f s" % D)

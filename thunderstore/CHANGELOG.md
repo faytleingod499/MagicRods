@@ -1,5 +1,8 @@
 # Changelog
 
+## 3.1.11
+- Fire Rod: the dragon wings now flap slowly and powerfully (one big stroke a second), and each stroke sounds a deep whoomp of air that builds up and cuts off, like a large dragon's wings.
+
 ## 3.1.10
 - Fire Rod: new wing beats: a deep, billowing rush of air, like a large dragon flapping its wings, with just a faint lick of flame.
 
