@@ -130,6 +130,7 @@ var test_tap = false               # tests: a jump press while gliding
 var fish_seen = -1                 # PlayerData.fish_caught when we last looked (the Fire Rod's money bonus)
 var known_refs = {}                # inventory refs we have seen (a new ref after a catch = the fish just caught)
 var known_size = -1
+var last_rod = ""                  # the rod held at the previous physics frame
 var glide_vec = Vector3.ZERO       # your speed over the ground while gliding (carried by the game's dive_vec)
 
 # Reads our actions out of the game's queue before the players' own code throws them away (it runs before the actors).
@@ -204,7 +205,11 @@ func step(p, delta):
 		me = p
 	var pw = powers_of(held_rod(p))
 	_fly(p, delta, pw.get("wings", false))
-	_fish_money(pw.get("money", 0.0))
+	# the catch: the game puts the rod away (to show the fish in your hand) in the same frame it adds the fish, so the
+	# money bonus goes by the rod you held a frame ago as well
+	var rod_now = held_rod(p)
+	_fish_money(max(pw.get("money", 0.0), powers_of(last_rod).get("money", 0.0)))
+	last_rod = rod_now
 	var speed = pw.get("speed", 1.0) * fly_speed()
 	_scale(p, "walk_speed", speed)
 	_scale(p, "sprint_speed", speed)
@@ -687,6 +692,8 @@ func _sample(tex, uv):
 # When the count goes up while the Fire Rod is held, you get share x the new fish's worth on top. The new fish are found
 # by their refs (the inventory entries that were not there a moment ago), not by their place in the list: inventory
 # mods such as Inventory Tweaks sort the inventory, so the newest fish is not always the last entry (3.1.7 fix).
+# 3.1.8: by the time we see the catch the game has already swapped the rod for the caught fish in your hand (the real
+# reason no money came in the game), so step() passes the share of the rod held a frame earlier too.
 func _fish_money(share):
 	var count = PlayerData.get("fish_caught")
 	if typeof(count) != TYPE_INT and typeof(count) != TYPE_REAL:

@@ -1,5 +1,8 @@
 # Changelog
 
+## 3.1.8
+- Fire Rod: the bonus money for caught fish is now really paid. The game swaps the rod for the caught fish in your hand at the moment of the catch, so the rod no longer counted as held; it now remembers the rod you were fishing with.
+
 ## 3.1.7
 - Fire Rod: fixed the bonus money for caught fish not being paid. It now finds the fish you just caught even when an inventory mod sorts your inventory, and when your save stores the fish count as a decimal number.
 
