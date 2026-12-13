@@ -1,5 +1,8 @@
 # Changelog
 
+## 3.1.13
+- The hover boxes in the rod shop (rod names, speakers, Default color, RGB) now use the game's own hover box, like the main button and our other mods. Long texts wrap instead of running off the screen.
+
 ## 3.1.12
 - The reel handle on all four rods is now on the other side of the reel.
 

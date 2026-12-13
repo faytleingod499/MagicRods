@@ -30,7 +30,7 @@ extends Node
 #  - Price: price (1,000,000 each), taken from PlayerData.money.
 #  - Powers (speed, jump, fishing boosts, ice platforms, hover, blink, portals): powers.gd, a child node of this one.
 
-const VERSION = "3.1.12"
+const VERSION = "3.1.13"
 const ID = "MagicRods"                       # our mod id, also the first half of every item id ("MagicRods.storm_rod")
 const PREFIX = "[MagicRods] "
 const FX_NAME = "MagicRodFx"
@@ -824,7 +824,7 @@ func _refresh_rows():
 		s["buy_button"].disabled = owned
 		if not owned:
 			s["slider_row"].visible = false
-		s["name_button"].hint_tooltip = (POWER_TEXT.get(d["id"], "") + "\n" + ("Click to change the color" if owned else "Buy the rod to change its color")).strip_edges()
+		_add_tooltip(s["name_button"], d["name"], (POWER_TEXT.get(d["id"], "") + "\n\n" + ("Click to change the color." if owned else "Buy the rod to change its color.")).strip_edges())
 
 # The fishing rod icon, white like the paw and the bear: a bent rod, a reel, and a line with a hook and a bobber.
 func _draw_button():
@@ -972,17 +972,26 @@ func _unlock_hud():
 # Look and feel helpers (copied from the other mods so everything matches)
 # ---------------------------------------------------------------------------------------------------------------
 
+# The game's own hover box (a title and a wrapped text), the same as in our other mods. Calling it again on the same
+# control updates the text instead of adding a second box.
 func _add_tooltip(control, header, body):
+	var old = control.get_meta("magicrods_tip") if control.has_meta("magicrods_tip") else null
+	if old != null and is_instance_valid(old):
+		old.header = "[color=#6a4420]" + header + "[/color]"
+		old.body = body
+		return old
 	var path = "res://Scenes/Singletons/Tooltips/tooltip_node.tscn"
 	var scene = load(path) if ResourceLoader.exists(path) else null
 	if scene == null or get_node_or_null("/root/Tooltip") == null:
 		control.hint_tooltip = header
-		return
+		return null
 	var tip = scene.instance()
 	tip.header = "[color=#6a4420]" + header + "[/color]"
 	tip.body = body
 	tip.mouse_filter = Control.MOUSE_FILTER_PASS
 	control.add_child(tip)
+	control.set_meta("magicrods_tip", tip)
+	return tip
 
 func _glass(fill, edge, radius, shadow):
 	var box = StyleBoxFlat.new()
@@ -1076,7 +1085,11 @@ func _build_row(column, d):
 		speaker.mouse_filter = Control.MOUSE_FILTER_STOP
 		speaker.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		speaker.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		speaker.hint_tooltip = {"lightning_rod": "Thunder on / off", "ice_rod": "Ice cracking on / off", "fire_rod": "Fire crackling on / off"}[rid]
+		var tip = _add_tooltip(speaker, {"lightning_rod": "Thunder", "ice_rod": "Ice cracking", "fire_rod": "Fire crackling"}[rid], "Click to turn this sound on or off. Only for you: other players still hear it.")
+		if tip != null:
+			# the hover box covers the speaker, so its enter/exit light the speaker up instead
+			tip.connect("_entered", self, "_on_speaker_hover", [true, rid])
+			tip.connect("_exit", self, "_on_speaker_hover", [false, rid])
 		speaker.connect("gui_input", self, "_on_speaker_input", [rid])
 		speaker.connect("mouse_entered", self, "_on_speaker_hover", [true, rid])
 		speaker.connect("mouse_exited", self, "_on_speaker_hover", [false, rid])
@@ -1098,7 +1111,7 @@ func _build_row(column, d):
 	name_button.align = Button.ALIGN_LEFT
 	name_button.focus_mode = Control.FOCUS_NONE
 	name_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	name_button.hint_tooltip = "Click to change the color"
+	_add_tooltip(name_button, d["name"], "Click to change the color.")
 	name_button.connect("pressed", self, "_toggle_slider", [rid])
 	row.add_child(name_button)
 	var price_label = Label.new()
@@ -1131,7 +1144,7 @@ func _build_row(column, d):
 	reset_button.rect_min_size = Vector2(90, 24)       # fitted to the text on the first draw (_fit_width)
 	reset_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER     # centered under the slider
 	reset_button.mouse_filter = Control.MOUSE_FILTER_STOP
-	reset_button.hint_tooltip = "Put the rod back to its normal color"
+	_add_tooltip(reset_button, "Default color", "Put the rod back to its normal color.")
 	reset_button.connect("gui_input", self, "_on_reset_input", [rid])
 	reset_button.connect("mouse_entered", self, "_on_reset_hover", [true, rid])
 	reset_button.connect("mouse_exited", self, "_on_reset_hover", [false, rid])
@@ -1145,7 +1158,7 @@ func _build_row(column, d):
 	rgb_button.rect_min_size = Vector2(44, 24)         # fitted to the text on the first draw (_fit_width)
 	rgb_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	rgb_button.mouse_filter = Control.MOUSE_FILTER_STOP
-	rgb_button.hint_tooltip = "Cycle slowly through the rainbow (click again to stop)"
+	_add_tooltip(rgb_button, "RGB", "Cycle slowly through the rainbow. Click again to stop.")
 	rgb_button.connect("gui_input", self, "_on_rgb_input", [rid])
 	rgb_button.connect("mouse_entered", self, "_on_rgb_hover", [true, rid])
 	rgb_button.connect("mouse_exited", self, "_on_rgb_hover", [false, rid])
