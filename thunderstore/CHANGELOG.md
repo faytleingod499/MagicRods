@@ -1,5 +1,8 @@
 # Changelog
 
+## 3.1.14
+- The Ice Rod's platforms over water are now natural slabs of cracked ice: uneven jagged edges, milky and clear blue ice with frosted patches and white cracks. Everyone with the mod sees the same slabs. The platforms at the top of a jump are unchanged.
+
 ## 3.1.13
 - The hover boxes in the rod shop (rod names, speakers, Default color, RGB) now use the game's own hover box, like the main button and our other mods. Long texts wrap instead of running off the screen.
 

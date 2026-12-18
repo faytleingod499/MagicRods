@@ -23,7 +23,7 @@ A see-through, ice-blue rod with frosty glints. Little clouds of icy fog pour of
 * 25% more experience from fishing
 * 2x jump height
 * An ice platform forms under you at the top of every jump, so you can climb up into the air
-* Ice forms under your feet when you step onto water, so you can walk across lakes and the ocean
+* Slabs of cracked ice form under your feet when you step onto water, so you can walk across lakes and the ocean
 * Platforms melt 15 seconds after you leave them (the one you are standing on stays, and landing on a platform starts its time over)
 
 ## Caster's Rod

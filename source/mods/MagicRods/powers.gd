@@ -42,6 +42,7 @@ extends Node
 #    player's game that has MagicRods. Players without the mod see nothing.
 
 const WINGS = preload("res://mods/MagicRods/wings.gd")
+const FLOE = preload("res://mods/MagicRods/ice_floe.gd")
 const POWERS = {
 	"lightning_rod": {"speed": 10.0, "jump": 4.0, "reel": 3.0, "catch": 3.0, "xp": 1.25},
 	"ice_rod": {"jump": 2.0, "xp": 1.25, "rain": true, "rare": 3.0, "platform": true},
@@ -92,6 +93,7 @@ var was_rising = false
 var rise_from = 0.0
 var platform_done = false
 var was_diving = false
+var floe_shader = null              # one compiled shader for every cracked-ice slab
 var platforms = {}                 # sender steam id -> [platform nodes], oldest first
 var portals = {}                   # sender steam id -> [portal A or null, portal B or null]
 var next_slot = 0                  # which of your two portals the next one replaces
@@ -415,18 +417,16 @@ func spawn_platform(owner, feet, color, size = PLATFORM_SIZE, id = 0):
 	shape.shape = box
 	body.add_child(shape)
 	var mesh = MeshInstance.new()
-	var cube = CubeMesh.new()
-	cube.size = size
-	mesh.mesh = cube
-	var mat = SpatialMaterial.new()
-	mat.flags_transparent = true
-	mat.albedo_color = Color(lerp(color.r, 1.0, 0.35), lerp(color.g, 1.0, 0.35), lerp(color.b, 1.0, 0.35), 0.6)
-	mat.metallic = 0.1
-	mat.roughness = 0.08
-	mat.rim_enabled = true
-	mat.rim = 0.8
-	mat.emission_enabled = true
-	mat.emission = color * 0.25
+	var floe = size.x >= WATER_PLATFORM_SIZE.x - 0.05       # over water: a slab of natural cracked ice (ice_floe.gd)
+	var mat
+	if floe:
+		mesh.mesh = FLOE.mesh(size, feet)
+		if floe_shader == null:
+			floe_shader = Shader.new()
+			floe_shader.code = FLOE.SHADER
+		mat = FLOE.material(color, feet, floe_shader)
+	else:
+		mat = _cube_ice(mesh, size, color)
 	mesh.material_override = mat
 	mesh.cast_shadow = GeometryInstance.SHADOW_CASTING_SETTING_OFF
 	body.add_child(mesh)
@@ -444,6 +444,22 @@ func spawn_platform(owner, feet, color, size = PLATFORM_SIZE, id = 0):
 	platforms[owner] = list
 	return body
 
+# The platform at the top of a jump: a clear, glassy block of ice.
+func _cube_ice(mesh, size, color):
+	var cube = CubeMesh.new()
+	cube.size = size
+	mesh.mesh = cube
+	var mat = SpatialMaterial.new()
+	mat.flags_transparent = true
+	mat.albedo_color = Color(lerp(color.r, 1.0, 0.35), lerp(color.g, 1.0, 0.35), lerp(color.b, 1.0, 0.35), 0.6)
+	mat.metallic = 0.1
+	mat.roughness = 0.08
+	mat.rim_enabled = true
+	mat.rim = 0.8
+	mat.emission_enabled = true
+	mat.emission = color * 0.25
+	return mat
+
 func _tick_platforms(delta, ice = false):
 	var mine = _my_id()
 	for owner in platforms.keys():
@@ -460,7 +476,11 @@ func _tick_platforms(delta, ice = false):
 				continue
 			var left = PLATFORM_LIFE - age
 			var k = clamp(left / PLATFORM_FADE, 0.0, 1.0)
-			b.get_meta("mat").albedo_color.a = 0.6 * k
+			var m = b.get_meta("mat")
+			if m is ShaderMaterial:
+				m.set_shader_param("fade", k)
+			else:
+				m.albedo_color.a = 0.6 * k
 			b.scale = Vector3(0.4 + 0.6 * k, 1.0, 0.4 + 0.6 * k)
 			keep.append(b)
 		platforms[owner] = keep
