@@ -4,8 +4,9 @@ extends Reference
 # - Shape: an uneven, roughly round slab with sloped, melted-looking edges, a little larger than the square floor it
 #   stands for (so the floor's edges are always under ice). Neighbors overlap like jumbled floes; each sits a hair
 #   higher or lower so their tops never flicker into each other.
-# - Look: milky white and clear blue ice, frosted patches, white crack lines in two sizes with a faint blue shadow
-#   beside each crack, bluish see-through sides. Tinted a little by the rod's color.
+# - Look, all in the Ice Rod's color (3.2.1, user: "make the new ice platforms still change color though with the rod"):
+#   clear ice in the color, frosted patches of the color washed toward white, near-white crack lines in two sizes with a
+#   deeper shade of the color beside each crack, lighter see-through sides.
 # - Everything comes from the platform's position, so every player with the mod sees the same slab.
 
 const SHADER = """
@@ -75,20 +76,22 @@ void fragment() {
 	float line_small = (1.0 - smoothstep(0.004, 0.014, small)) * 0.7 * small_on;
 	float shade = (1.0 - smoothstep(0.01, 0.09, big)) * 0.35 + (1.0 - smoothstep(0.004, 0.04, small)) * 0.12 * small_on;
 	float frost = smoothstep(0.35, 0.75, vnoise(p * 1.7) * 0.65 + vnoise(p * 5.3) * 0.35);
-	vec3 clear_ice = vec3(0.36, 0.64, 0.84);
-	vec3 milky = vec3(0.80, 0.90, 0.97);
+	// the ice takes the rod's color: clear ice is the color itself, frost is the color washed toward white,
+	// cracks are almost white with a deeper shadow of the color beside them
+	vec3 t = tint.rgb;
+	vec3 clear_ice = t * 0.85;
+	vec3 milky = mix(t, vec3(1.0), 0.62);
 	vec3 col = mix(clear_ice, milky, frost * 0.8 + 0.12);
-	col = mix(col, col * tint.rgb * 1.25, 0.15);
-	col = mix(col, col * vec3(0.45, 0.68, 0.92), shade);
-	col = mix(col, vec3(0.88, 0.95, 1.0), clamp(line_big + line_small, 0.0, 1.0));
-	vec3 side = vec3(0.50, 0.78, 0.92);
+	col = mix(col, t * 0.5, shade);
+	col = mix(col, mix(t, vec3(1.0), 0.85), clamp(line_big + line_small, 0.0, 1.0));
+	vec3 side = mix(t, vec3(1.0), 0.35);
 	col = mix(side, col, top);
 	ALBEDO = col;
 	ROUGHNESS = mix(0.12, 0.55, max(frost, line_big) * top);
 	SPECULAR = 0.6;
 	RIM = 0.25;
 	RIM_TINT = 0.6;
-	EMISSION = col * 0.10;
+	EMISSION = col * 0.08 + t * 0.10;
 	float a = mix(0.70, mix(0.80, 0.97, max(frost, line_big)), top);
 	ALPHA = a * fade;
 }

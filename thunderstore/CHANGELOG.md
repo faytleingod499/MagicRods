@@ -1,5 +1,8 @@
 # Changelog
 
+## 3.2.1
+- The Ice Rod's cracked-ice slabs over water take the rod's color again (frost, cracks and sides all follow the color slider and RGB).
+
 ## 3.2.0
 - Caster's Rod settings (click the rod's name in the shop): **Portals close after 30 s** (your portals close 30 seconds after you open them, for everyone), **Ignore other players' portals** (theirs take you nowhere; yours still work), and a **Clear my portals** button beside Default color and RGB. The settings are saved.
 
