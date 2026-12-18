@@ -36,6 +36,7 @@ A jet-black rod covered in glowing runes that write themselves across it. Three 
 * You float half a meter off the ground, over any surface, water included
 * Jump again in the air to blink forward (three times the distance of a slide)
 * Double right-click and hold to aim, let go to open a portal where you aim. Open a second one and the two link up: step in one, come out of the other. The portals take your rod's color (the second one in the inverse color) and open with a deep bass burst.
+* Click the rod's name in the shop for its settings: **Portals close after 30 s**, **Ignore other players' portals** (yours still work), and a **Clear my portals** button.
 
 ## Fire Rod
 A vibrant rod of red and orange fire that keeps shifting and flowing. A line of licking flames burns along the top of the rod and the fishing line, and it lights up everything around you with a big, flickering glow. Casting blows a burst of fire out of the tip. While you hold it you hear the soft crackle of a fireplace.

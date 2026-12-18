@@ -70,6 +70,7 @@ const BLINK_DISTANCE = 17.0        # 3x a belly slide from a jump (5.7 m measure
 const PORTAL_RANGE = 60.0
 const PORTAL_SIZE = Vector2(1.5, 2.1)
 const PORTAL_REACH = 0.9           # how close to the middle of a portal you must be to go through
+const PORTAL_LIFE = 30.0           # seconds a portal stays open when "Portals close after 30 s" is ticked (main.gd)
 const PORTAL_REFRESH = 10.0        # seconds between re-sending your portals (for players who join later)
 const AIM_MASK = 0x7FFFFFFF & ~FLOOR_LAYER & ~8     # everything but our floors and players (layer 8)
 const BLOCK_MASK = 1 | 268435456                     # what stops a player (the player's own mask without our layer)
@@ -243,6 +244,7 @@ func step(p, delta):
 	if not pw.empty():
 		_no_belly_flop(p)
 	_blink(p, pw.get("blink", false))
+	_portal_expiry(p)
 	_portal_touch(p, delta)
 	_portal_colors(p, delta)
 	standing_on = _own_platform_under(p)
@@ -1067,9 +1069,52 @@ func set_portal(owner, slot, pos, normal, color):
 	_world_root().add_child(n)
 	_orient(n, {"position": pos, "normal": normal})
 	n.set_meta("normal", normal.normalized())
+	n.set_meta("born", OS.get_ticks_msec())
 	pair[slot] = n
 	portals[owner] = pair
 	return n
+
+# Close one portal (yours when it runs out, or another player's when they say theirs closed).
+func remove_portal(owner, slot):
+	var pair = portals.get(owner, [null, null])
+	var n = pair[slot]
+	if n != null and is_instance_valid(n):
+		n.queue_free()
+		if n == exit_lock:
+			exit_lock = null
+	pair[slot] = null
+	portals[owner] = pair
+
+# "Portals close after 30 s": your portals close PORTAL_LIFE seconds after they open, and the others are told.
+func _portal_expiry(p):
+	if main == null or not bool(main.get("portal_expire")):
+		return
+	var pair = portals.get(_my_id(), [null, null])
+	var now = OS.get_ticks_msec()
+	for slot in 2:
+		var n = pair[slot]
+		if n != null and is_instance_valid(n) and now - int(n.get_meta("born")) >= int(PORTAL_LIFE * 1000.0):
+			remove_portal(_my_id(), slot)
+			_send(p, "_mr_portal_gone", [slot])
+
+# The "Clear my portals" button: close both of yours now and tell the others. Returns how many were open.
+func clear_my_portals():
+	var pair = portals.get(_my_id(), [null, null])
+	var closed = 0
+	for slot in 2:
+		if pair[slot] != null and is_instance_valid(pair[slot]):
+			closed += 1
+			remove_portal(_my_id(), slot)
+			if me != null and is_instance_valid(me):
+				_send(me, "_mr_portal_gone", [slot])
+	next_slot = 0
+	return closed
+
+# Ticking the box while portals are open gives them their 30 seconds from now.
+func restart_portal_timers():
+	for n in portals.get(_my_id(), [null, null]):
+		if n != null and is_instance_valid(n):
+			n.set_meta("born", OS.get_ticks_msec())
 
 func _shader():
 	if portal_shader == null:
@@ -1170,7 +1215,11 @@ func _portal_touch(p, delta):
 		exit_lock = null
 	if portal_cool > 0.0:
 		return
-	for pair in portals.values():
+	var immune = main != null and bool(main.get("portal_immune"))
+	for owner in portals.keys():
+		if immune and owner != _my_id():
+			continue               # "Ignore other players' portals"
+		var pair = portals[owner]
 		if pair[0] == null or pair[1] == null or not is_instance_valid(pair[0]) or not is_instance_valid(pair[1]):
 			continue
 		for i in 2:
@@ -1303,6 +1352,9 @@ func handle(sender, action, params):
 				var n = set_portal(sender, params[0], params[1], params[2], _color_of(params[3]))
 				if n != before:
 					portal_sound(msg_player, params[1])          # a new portal, not a re-send or a color update
+		"_mr_portal_gone":
+			if params.size() >= 1 and typeof(params[0]) == TYPE_INT and (params[0] == 0 or params[0] == 1):
+				remove_portal(sender, params[0])
 		"_mr_wings":
 			if params.size() >= 2 and typeof(params[0]) == TYPE_INT and params[0] >= 0 and params[0] <= 2 and msg_player != null:
 				var pair = wings.get(sender)

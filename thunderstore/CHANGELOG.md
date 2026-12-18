@@ -1,5 +1,8 @@
 # Changelog
 
+## 3.2.0
+- Caster's Rod settings (click the rod's name in the shop): **Portals close after 30 s** (your portals close 30 seconds after you open them, for everyone), **Ignore other players' portals** (theirs take you nowhere; yours still work), and a **Clear my portals** button beside Default color and RGB. The settings are saved.
+
 ## 3.1.14
 - The Ice Rod's platforms over water are now natural slabs of cracked ice: uneven jagged edges, milky and clear blue ice with frosted patches and white cracks. Everyone with the mod sees the same slabs. The platforms at the top of a jump are unchanged.
 

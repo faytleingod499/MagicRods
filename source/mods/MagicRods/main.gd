@@ -30,7 +30,7 @@ extends Node
 #  - Price: price (1,000,000 each), taken from PlayerData.money.
 #  - Powers (speed, jump, fishing boosts, ice platforms, hover, blink, portals): powers.gd, a child node of this one.
 
-const VERSION = "3.1.14"
+const VERSION = "3.2.0"
 const ID = "MagicRods"                       # our mod id, also the first half of every item id ("MagicRods.storm_rod")
 const PREFIX = "[MagicRods] "
 const FX_NAME = "MagicRodFx"
@@ -78,6 +78,12 @@ var speaker
 var muted = false                  # the Lightning Rod's thunder
 var ice_muted = false              # the Ice Rod's cracking (you then hear it from nobody's Ice Rod)
 var fire_muted = false             # the Fire Rod's crackling fire
+var portal_expire = false          # Caster's Rod: your portals close 30 s after you open them (powers.gd PORTAL_LIFE)
+var portal_immune = false          # Caster's Rod: other players' portals don't take you anywhere (yours still do)
+const CHECKS = {
+	"portal_expire": ["Portals close after 30 s", "Portals close after 30 seconds", "Each of your portals closes 30 seconds after you open it, for everyone."],
+	"portal_immune": ["Ignore other players' portals", "Ignore other players' portals", "Other players' portals don't take you anywhere. Your own portals still work."],
+}
 var speakers = {}                  # rod id -> its speaker button (Lightning and Ice rows)
 var speaker_hovers = {}
 var crack_sound = ""             # the sound id ItemForge gives us for the crack
@@ -620,6 +626,77 @@ func _draw_rgb(rid):
 		pen += font.get_string_size(letters[i]).x
 	b.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
+# --- Caster's Rod checkboxes ---
+func _on_check_hover(on, key):
+	var ck = ui["casters_rod"]["checks"][key]
+	ck.set_meta("hover", on)
+	ck.update()
+
+func _on_check_input(event, key):
+	if event is InputEventMouseButton and event.button_index == BUTTON_LEFT and not event.pressed:
+		ui["casters_rod"]["checks"][key].accept_event()
+		_toggle_check(key)
+
+func _toggle_check(key):
+	set(key, not get(key))
+	if key == "portal_expire" and portal_expire and powers != null:
+		powers.restart_portal_timers()        # portals already open get their 30 seconds from now
+	ui["casters_rod"]["checks"][key].update()
+	_save_config()
+
+# A glass box (ticked while on) and the setting's name beside it.
+func _draw_check(key):
+	var ck = ui["casters_rod"]["checks"][key]
+	var on = get(key)
+	var hot = ck.get_meta("hover")
+	var font = ck.get_font("font", "Label")
+	var text = CHECKS[key][0]
+	var box = 18.0
+	var tw = font.get_string_size(text).x
+	_fit_width(ck, box + 8.0 + tw + 4.0)
+	var by = (ck.rect_size.y - box) * 0.5
+	var r = Rect2(Vector2(0, by), Vector2(box, box))
+	var fill = Color(0.3, 1.0, 1.0, 0.30) if hot else Color(0.2, 0.9, 0.95, 0.16)
+	var edge = Color(1, 1, 1, 0.95) if on else (Color(0.8, 1.0, 1.0, 0.8) if hot else Color(0.55, 1.0, 1.0, 0.5))
+	ck.draw_style_box(_glass(fill, edge, 5, 0), r)
+	if on:
+		var a = Vector2(4.0, by + box * 0.52)
+		var b = Vector2(7.5, by + box - 4.5)
+		var c = Vector2(box - 3.5, by + 4.0)
+		ck.draw_line(a, b, Color(1, 1, 1), 2.5, true)
+		ck.draw_line(b, c, Color(1, 1, 1), 2.5, true)
+	var base_y = (ck.rect_size.y - font.get_height()) * 0.5 + font.get_ascent()
+	ck.draw_string(font, Vector2(box + 8.0, base_y), text, Color(1, 1, 1) if on or hot else Color(0.75, 0.95, 1.0))
+
+func _on_clear_hover(on):
+	var b = ui["casters_rod"]["clear_button"]
+	b.set_meta("hover", on)
+	b.update()
+
+func _on_clear_input(event):
+	if event is InputEventMouseButton and event.button_index == BUTTON_LEFT and not event.pressed:
+		ui["casters_rod"]["clear_button"].accept_event()
+		var n = powers.clear_my_portals() if powers != null else 0
+		_note("Your portals are closed" if n > 0 else "You have no open portals")
+
+# Like the Default color button.
+func _draw_clear():
+	var b = ui["casters_rod"]["clear_button"]
+	var r = Rect2(Vector2(), b.rect_size)
+	if b.get_meta("hover"):
+		b.draw_style_box(_glass(Color(0.3, 1.0, 1.0, 0.30), Color(0.8, 1.0, 1.0, 0.8), 8, 0), r)
+	else:
+		b.draw_style_box(_glass(Color(0.2, 0.9, 0.95, 0.16), Color(0.55, 1.0, 1.0, 0.5), 8, 0), r)
+	var font = b.get_font("font", "Label")
+	var txt = "Clear my portals"
+	var k = (r.size.y - 4.0) / font.get_height()
+	var w = font.get_string_size(txt).x * k
+	_fit_width(b, w + 20.0)
+	var base_y = (r.size.y - font.get_height() * k) * 0.5 + font.get_ascent() * k
+	b.draw_set_transform(Vector2((r.size.x - w) * 0.5, base_y), 0.0, Vector2(k, k))
+	b.draw_string(font, Vector2.ZERO, txt, Color(1, 1, 1))
+	b.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
 func _toggle_slider(rid):
 	if not _owned(rid):
 		_note("Buy the rod first, then click its name to pick a color")
@@ -1034,7 +1111,7 @@ func _save_config():
 			colors[d["id"]] = ui[d["id"]]["value"]
 			customs[d["id"]] = ui[d["id"]]["custom"]
 		# "color" is the Lightning Rod's slider, as in versions before 2.5 (so an older copy still reads it)
-		file.store_string(to_json({"x": button.rect_position.x, "y": button.rect_position.y, "color": ui["lightning_rod"]["value"], "colors": colors, "custom": customs, "rgb": rgbs, "muted": muted, "ice_muted": ice_muted, "fire_muted": fire_muted}))
+		file.store_string(to_json({"x": button.rect_position.x, "y": button.rect_position.y, "color": ui["lightning_rod"]["value"], "colors": colors, "custom": customs, "rgb": rgbs, "muted": muted, "ice_muted": ice_muted, "fire_muted": fire_muted, "portal_expire": portal_expire, "portal_immune": portal_immune}))
 		file.close()
 
 func _load_config():
@@ -1064,6 +1141,11 @@ func _load_config():
 	muted = bool(data.get("muted", false))
 	ice_muted = bool(data.get("ice_muted", false))
 	fire_muted = bool(data.get("fire_muted", false))
+	portal_expire = bool(data.get("portal_expire", false))
+	portal_immune = bool(data.get("portal_immune", false))
+	if ui.has("casters_rod") and ui["casters_rod"].has("checks"):
+		for k in ui["casters_rod"]["checks"].keys():
+			ui["casters_rod"]["checks"][k].update()
 	for k in speakers.keys():
 		speakers[k].update()
 	_apply_sound()
@@ -1164,6 +1246,45 @@ func _build_row(column, d):
 	rgb_button.connect("mouse_exited", self, "_on_rgb_hover", [false, rid])
 	rgb_button.connect("draw", self, "_draw_rgb", [rid])
 	buttons.add_child(rgb_button)
+	if rid == "casters_rod":
+		var clear_button = Control.new()
+		clear_button.rect_min_size = Vector2(110, 24)  # fitted to the text on the first draw (_fit_width)
+		clear_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		clear_button.mouse_filter = Control.MOUSE_FILTER_STOP
+		clear_button.set_meta("hover", false)
+		var ctip = _add_tooltip(clear_button, "Clear my portals", "Close both of your open portals now, for everyone.")
+		clear_button.connect("gui_input", self, "_on_clear_input")
+		clear_button.connect("mouse_entered", self, "_on_clear_hover", [true])
+		clear_button.connect("mouse_exited", self, "_on_clear_hover", [false])
+		if ctip != null:
+			ctip.connect("_entered", self, "_on_clear_hover", [true])
+			ctip.connect("_exit", self, "_on_clear_hover", [false])
+		clear_button.connect("draw", self, "_draw_clear")
+		buttons.add_child(clear_button)        # beside Default color and RGB, to save space
+		s["clear_button"] = clear_button
+	if rid == "casters_rod":
+		# Caster's Rod settings, under the color buttons
+		s["checks"] = {}
+		var check_box = VBoxContainer.new()            # the two boxes lined up on the left, the pair centered
+		check_box.add_constant_override("separation", 2)
+		check_box.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		slider_row.add_child(check_box)
+		for key in ["portal_expire", "portal_immune"]:
+			var ck = Control.new()
+			ck.rect_min_size = Vector2(200, 24)        # fitted to the text on the first draw (_fit_width)
+			ck.size_flags_horizontal = 0           # left-aligned in the pair (Godot 3 has no SHRINK_BEGIN)
+			ck.mouse_filter = Control.MOUSE_FILTER_STOP
+			ck.set_meta("hover", false)
+			var tip = _add_tooltip(ck, CHECKS[key][1], CHECKS[key][2])
+			ck.connect("gui_input", self, "_on_check_input", [key])
+			ck.connect("mouse_entered", self, "_on_check_hover", [true, key])
+			ck.connect("mouse_exited", self, "_on_check_hover", [false, key])
+			if tip != null:
+				tip.connect("_entered", self, "_on_check_hover", [true, key])
+				tip.connect("_exit", self, "_on_check_hover", [false, key])
+			ck.connect("draw", self, "_draw_check", [key])
+			check_box.add_child(ck)
+			s["checks"][key] = ck
 	s["rgb_button"] = rgb_button
 	s["swatch"] = swatch
 	s["name_button"] = name_button

@@ -10,6 +10,11 @@ cp -r "$REPO/source/mods/$MOD" "$STAGE/mods/$MOD"
 printf 'config_version=4\n[application]\nconfig/name="stage"\n' > "$STAGE/project.godot"
 python3 -I "$REPO/tools/make_imports.py" "$STAGE/mods/$MOD"
 ( cd "$STAGE" && timeout 120 "$GODOT_HEADLESS" --path . --editor --quit >/dev/null 2>&1 ) || true
+# the quick pass sometimes quits before the import scan finishes ("Scan thread aborted"): then let the editor run
+# for a while (it imports, then idles until the timeout stops it)
+if grep -L dest_files "$STAGE/mods/$MOD"/*.import 2>/dev/null | grep -q .; then
+	( cd "$STAGE" && timeout 60 "$GODOT_HEADLESS" --path . --editor >/dev/null 2>&1 ) || true
+fi
 mkdir -p "$REPO/package/$MOD"
 PCK="$REPO/package/$MOD/$MOD.pck"; rm -f "$PCK"
 ( cd "$STAGE" && PCK_OUT="$PCK" PCK_SRC_DIR="$STAGE/mods/$MOD" PCK_PROJECT="$STAGE" PCK_MOD="$MOD" "$GODOT_HEADLESS" --path . -s "$REPO/pack.gd" 2>&1 | grep "PACK\|ERROR" )
