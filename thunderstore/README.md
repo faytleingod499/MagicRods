@@ -53,6 +53,7 @@ A vibrant rod of red and orange fire that keeps shifting and flowing. A line of 
 * Other players with the mod see your rods, colors, wings, platforms and portals, can use your platforms and portals, and hear the sounds.
 * Players without the mod see you holding a normal rod.
 * No belly flop after a big fall while you hold a magic rod.
+* Your rods are remembered for each save slot. If they go missing (for example after playing in a mod profile without MagicRods), you get them back the next time you join a world.
 * Click a rod's name in the menu to pick its color, from black through the rainbow to white (the Fire Rod's flames mix your color with deep red and hot yellow). The rod, the line and the reel all take the color.
 * Press **RGB** under the slider and that rod's color slowly goes around the rainbow (click again, drag the slider or press Default color to stop).
 * Small speaker buttons mute the Lightning Rod's thunder, the Ice Rod's cracking and the Fire Rod's crackling fire (just for you).

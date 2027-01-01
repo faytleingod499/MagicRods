@@ -30,7 +30,7 @@ extends Node
 #  - Price: price (1,000,000 each), taken from PlayerData.money.
 #  - Powers (speed, jump, fishing boosts, ice platforms, hover, blink, portals): powers.gd, a child node of this one.
 
-const VERSION = "3.2.1"
+const VERSION = "3.3.0"
 const ID = "MagicRods"                       # our mod id, also the first half of every item id ("MagicRods.storm_rod")
 const PREFIX = "[MagicRods] "
 const FX_NAME = "MagicRodFx"
@@ -62,6 +62,8 @@ const RGB_SHARE_EVERY = 2.0        # seconds between sending the cycling color t
 
 var price = 1000000                # in game money, taken from PlayerData.money on Buy
 var powers = null                  # powers.gd: what each rod does while you hold it
+
+var owned = null                   # owned.gd: remembers the rods you bought and gives back missing ones
 
 var fx_scripts = {}                # rod id -> the effect script
 var ui = {}                        # rod id -> that rod's menu parts and slider state (see _build_row)
@@ -166,6 +168,10 @@ func _ready():
 	powers.name = "Powers"
 	powers.main = self
 	add_child(powers)
+	owned = load("res://mods/MagicRods/owned.gd").new()
+	owned.name = "Owned"
+	owned.main = self
+	add_child(owned)
 	enabled = true
 	print(PREFIX, VERSION, " loaded")
 
@@ -482,6 +488,7 @@ func _buy(rid):
 		return
 	if price > 0:
 		PlayerData.money -= price
+	owned.remember()
 	_note("Added! Click the name to pick a color")
 	_refresh_rows()
 

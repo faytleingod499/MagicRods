@@ -1,5 +1,8 @@
 # Changelog
 
+## 3.3.0
+- The mod now remembers which rods you own in each save slot and gives back any that go missing. Before, loading and saving your game in a mod manager profile without MagicRods deleted your rods for good. Rods that were lost before this version can't be recovered, but every rod you own or buy from now on is remembered. Clearing a save slot also clears its list.
+
 ## 3.2.1
 - The Ice Rod's cracked-ice slabs over water take the rod's color again (frost, cracks and sides all follow the color slider and RGB).
 
